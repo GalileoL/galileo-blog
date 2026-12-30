@@ -1,14 +1,17 @@
+import * as crypto from "node:crypto";
 import { Webhook } from "svix";
 import DeletedUser from "../models/deletedUser.model.js";
 import User from "../models/user.model.js";
+
+// public name of a user without a Clerk username, never their email
+const randomUsername = () => `user_${crypto.randomBytes(5).toString("hex")}`;
 
 // Clerk may repeat events or deliver them out of order
 const upsertUser = async (data) => {
   const emails = data.email_addresses || [];
   const primaryEmail =
     emails.find((e) => e.id === data.primary_email_address_id) || emails[0];
-  // username and email are required and unique, but optional in Clerk:
-  // fall back to the Clerk id
+  // required and unique here, but optional in Clerk
   const email = primaryEmail?.email_address || data.id;
   const clerkUserId = data.id;
   const clerkUpdatedAt = data.updated_at ?? 0;
@@ -31,7 +34,7 @@ const upsertUser = async (data) => {
   const insertIfMissing = () =>
     User.updateOne(
       { clerkUserId },
-      { $setOnInsert: { username: email, ...profile } },
+      { $setOnInsert: { username: randomUsername(), ...profile } },
       { upsert: true }
     );
 
@@ -48,7 +51,8 @@ const upsertUser = async (data) => {
       return await operation();
     } catch (error) {
       if (error.code !== 11000 || !error.keyPattern?.username) throw error;
-      await releaseUsername();
+      // without a Clerk username the random one was taken, the next one differs
+      if (data.username) await releaseUsername();
       return operation();
     }
   };

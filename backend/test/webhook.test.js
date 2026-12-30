@@ -1,5 +1,7 @@
 import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import request from "supertest";
 import { Webhook } from "svix";
 import { WEBHOOK_SECRET } from "./env.js";
@@ -73,13 +75,48 @@ test("update changes the profile and keeps saved posts", async () => {
   assert.deepEqual([...user.savedPosts], ["p1"]);
 });
 
-test("users without username or email are stored", async () => {
-  for (const id of ["user_1", "user_2"]) {
-    const data = userData({ id, username: null, email_addresses: [] });
-    const res = await send({ type: "user.created", data });
-    assert.equal(res.status, 200);
-  }
+test("users without a username get a random one, not their email", async () => {
+  await send({
+    type: "user.created",
+    data: userData({ username: null, updated_at: 1 }),
+  });
+  const { username, email } = await stored();
+  assert.match(username, /^user_[0-9a-f]{10}$/);
+  assert.equal(email, "ann@example.com");
+
+  // it stays the same, until they choose one
+  const update = (name, updated_at) =>
+    send({
+      type: "user.updated",
+      data: userData({ username: name, updated_at }),
+    });
+  await update(null, 2);
+  assert.equal((await stored()).username, username);
+  await update("ann", 3);
+  assert.equal((await stored()).username, "ann");
+
+  const data = userData({ id: "user_2", username: null, email_addresses: [] });
+  assert.equal((await send({ type: "user.created", data })).status, 200);
   assert.equal(await User.countDocuments(), 2);
+});
+
+test("a random username that is taken is drawn again", async () => {
+  const draws = ["aaaaaaaaaa", "aaaaaaaaaa", "bbbbbbbbbb"];
+  mock.method(crypto.default, "randomBytes", () =>
+    Buffer.from(draws.shift(), "hex")
+  );
+  syncBuiltinESMExports();
+  try {
+    for (const id of ["user_1", "user_2"]) {
+      const data = userData({ id, username: null, email_addresses: [] });
+      assert.equal((await send({ type: "user.created", data })).status, 200);
+    }
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  const names = (await User.find().sort("clerkUserId")).map((u) => u.username);
+  assert.deepEqual(names, ["user_aaaaaaaaaa", "user_bbbbbbbbbb"]);
 });
 
 test("delete removes the user, unknown events are accepted", async () => {
