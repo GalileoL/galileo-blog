@@ -1,24 +1,18 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { IKImage } from "..";
-import { Link } from "react-router-dom";
-import {
-  SignInButton,
-  UserButton,
-  SignedIn,
-  SignedOut,
-  useAuth,
-} from "@clerk/clerk-react";
+import { Link, useLocation } from "react-router-dom";
+import { UserButton, SignedIn, SignedOut } from "@clerk/clerk-react";
 
 const NaviBar = () => {
   const [isOpen, setIsOpen] = useState(false);
 
-  // this is only for test, it will be deleted later
-  const { getToken } = useAuth();
-  useEffect(() => {
-    getToken().then((token) => {
-      console.log(token);
-    });
-  }, []);
+  // close the mobile menu whenever the location changes
+  const { key } = useLocation();
+  const [menuKey, setMenuKey] = useState(key);
+  if (menuKey !== key) {
+    setMenuKey(key);
+    setIsOpen(false);
+  }
 
   return (
     <div className="w-full h-16 md:h-20 flex justify-between items-center">
@@ -47,12 +41,16 @@ const NaviBar = () => {
           <Link to="/">Home</Link>
           <Link to="/posts?sort=trending">Trending</Link>
           <Link to="/posts?sort=popular">Most Popular</Link>
-          {/* <Link to="/about">About</Link> */}
-          <Link to="/">
-            <button className="py-2 px-4 rounded-3xl bg-blue-800 text-white">
-              Login 👋
-            </button>
-          </Link>
+          <SignedOut>
+            <Link to="/login">
+              <button className="py-2 px-4 rounded-3xl bg-blue-800 text-white">
+                Login 👋
+              </button>
+            </Link>
+          </SignedOut>
+          <SignedIn>
+            <UserButton />
+          </SignedIn>
         </div>
       </div>
       {/* desktop menu */}
@@ -60,7 +58,6 @@ const NaviBar = () => {
         <Link to="/">Home</Link>
         <Link to="/posts?sort=trending">Trending</Link>
         <Link to="/posts?sort=popular">Most Popular</Link>
-        {/* <Link to="/about">About</Link> */}
         <SignedOut>
           <Link to="/login">
             <button className="py-2 px-4 rounded-3xl bg-blue-800 text-white">

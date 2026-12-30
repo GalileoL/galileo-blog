@@ -1,140 +1,89 @@
-import { useAuth, useUser } from "@clerk/clerk-react";
-import { IKImage } from "..";
-import axios from "axios";
+import { useEffect } from "react";
+import { useUser } from "@clerk/clerk-react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-toastify";
 import { PostsAPI } from "../../api/req_modules/posts.js";
 import { UsersAPI } from "../../api/req_modules/users.js";
+
 const PostMenuActions = ({ post }) => {
   const { user } = useUser();
-  const { getToken } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const isLoggedIn = !!user;
-  // console.log("User is logged in:", isLoggedIn, "user is ", user);
+  // per user, so switching accounts never shows the previous user's saves
+  const savedPostsKey = ["savedPosts", user?.id];
 
   const {
     isPending,
     error,
     data: savedPosts,
   } = useQuery({
-    queryKey: ["savedPosts"],
-    queryFn: async () => {
-      // const token = await getToken();
-      // return axios.get(`${import.meta.env.VITE_API_URL}/users/saved`, {
-      //   headers: {
-      //     Authorization: `Bearer ${token}`,
-      //   },
-      // });
-      const res = await UsersAPI.getUserSavedPosts();
-      console.log("Fetched saved posts:", res);
-
-      return res;
-    },
+    queryKey: savedPostsKey,
+    queryFn: () => UsersAPI.getUserSavedPosts(),
     enabled: isLoggedIn,
   });
-  console.log("savedPosts are ", savedPosts);
 
   const isSaved = savedPosts?.includes(post._id) || false;
-  const isAdmin = user?.publicMetadata?.role === "admin" || false;
+  const isAdmin = user?.publicMetadata?.role === "admin";
+  const isAuthor =
+    !!user && !!post.user && post.user.username === user.username;
 
-  if (error && isLoggedIn) {
-    console.error("Error fetching saved posts:", error);
-    toast.error("Failed to fetch saved posts");
-  }
+  useEffect(() => {
+    if (error && isLoggedIn) {
+      toast.error("Failed to fetch saved posts");
+    }
+  }, [error, isLoggedIn]);
+
+  const invalidatePostLists = () => {
+    queryClient.invalidateQueries({ queryKey: ["posts"] });
+    queryClient.invalidateQueries({ queryKey: ["featuredPosts"] });
+  };
 
   const deleteMutation = useMutation({
-    mutationFn: async () => {
-      // const token = await getToken();
-      // return axios.delete(`${import.meta.env.VITE_API_URL}/posts/${post._id}`, {
-      //   headers: {
-      //     Authorization: `Bearer ${token}`,
-      //   },
-      // });
-      return PostsAPI.deletePostByPostId(post._id);
-    },
+    mutationFn: () => PostsAPI.deletePost(post._id),
     onSuccess: () => {
+      invalidatePostLists();
       toast.success("Post deleted successfully");
       navigate("/");
     },
     onError: (error) => {
-      toast.error(error.response?.data || "Failed to delete post");
-      console.error("Error deleting post:", error);
+      toast.error(error.message || "Failed to delete post");
     },
   });
 
-  const queryClient = useQueryClient();
-
   // same as feature, use optimistic update
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      // const token = await getToken();
-      // return axios.patch(
-      //   `${import.meta.env.VITE_API_URL}/users/save`,
-      //   { postId: post._id },
-      //   {
-      //     headers: {
-      //       Authorization: `Bearer ${token}`,
-      //     },
-      //   }
-      // );
-      return UsersAPI.savePost(post._id);
-    },
+    mutationFn: () => UsersAPI.savePost(post._id),
     onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ["savedPosts"] });
-      const prev = queryClient.getQueryData(["savedPosts"]);
-      queryClient.setQueryData(["savedPosts"], (old) => {
-        console.log(
-          "Optimistically updating saved posts:",
-          old,
-          "old.data:",
-          old?.data,
-          "prev:",
-          prev
-        );
-
-        const ids = old?.data ?? [];
-        const exists = ids.includes(post._id);
-        return exists
+      await queryClient.cancelQueries({ queryKey: savedPostsKey });
+      const prev = queryClient.getQueryData(savedPostsKey);
+      queryClient.setQueryData(savedPostsKey, (old) => {
+        const ids = old ?? [];
+        return ids.includes(post._id)
           ? ids.filter((id) => id !== post._id)
           : [...ids, post._id];
       });
       return { prev };
     },
-    onSuccess: (res) => {
-      console.log("Post saved/unsaved successfully:", res);
-      // Invalidate the saved posts query to refetch the latest saved posts
-      // queryClient.invalidateQueries({ queryKey: ["savedPosts"] });
-      toast.success(res.data);
+    onSuccess: (message) => {
+      toast.success(message);
     },
     onError: (error, variables, context) => {
       // if unsuccessful, revert to previous state
       if (context?.prev) {
-        queryClient.setQueryData(["savedPosts"], context.prev);
+        queryClient.setQueryData(savedPostsKey, context.prev);
       }
-      console.error("Error saving post:", error);
-      toast.error(error.response?.data || "Failed to save post");
+      toast.error(error.message || "Failed to save post");
     },
     onSettled: () => {
       // let cache invalidation
-      queryClient.invalidateQueries({ queryKey: ["savedPosts"] });
+      queryClient.invalidateQueries({ queryKey: savedPostsKey });
     },
   });
 
   const featureMutation = useMutation({
-    mutationFn: async () => {
-      // const token = await getToken();
-      // return axios.patch(
-      //   `${import.meta.env.VITE_API_URL}/posts/feature`,
-      //   { postId: post._id },
-      //   {
-      //     headers: {
-      //       Authorization: `Bearer ${token}`,
-      //     },
-      //   }
-      // );
-      return PostsAPI.featurePost(post._id);
-    },
+    mutationFn: () => PostsAPI.featurePost(post._id),
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: ["post", post.slug] });
       const prev = queryClient.getQueryData(["post", post.slug]);
@@ -147,19 +96,17 @@ const PostMenuActions = ({ post }) => {
       return { prev };
     },
     onSuccess: (res) => {
-      console.log("Post featured successfully:", res);
-      toast.success(res.data);
-      // queryClient.invalidateQueries({ queryKey: ["post", post.slug] });
+      toast.success(res.message);
     },
     onError: (error, variables, context) => {
       if (context?.prev) {
         queryClient.setQueryData(["post", post.slug], context.prev);
       }
-      console.error("Error featuring post:", error);
-      toast.error(error.response?.data || "Failed to feature post");
+      toast.error(error.message || "Failed to feature post");
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["post", post.slug] });
+      invalidatePostLists();
     },
   });
 
@@ -256,7 +203,7 @@ const PostMenuActions = ({ post }) => {
         </button>
       )}
 
-      {user && (post.user.username === user.username || isAdmin) && (
+      {(isAuthor || isAdmin) && (
         <button
           disabled={deleteMutation.isPending}
           className="flex items-center gap-2 py-2 text-sm cursor-pointer disabled:cursor-not-allowed"

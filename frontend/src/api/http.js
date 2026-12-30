@@ -2,19 +2,10 @@
 import axios from "axios";
 // query string
 import qs from "qs";
-import { getAuthToken } from "../auth/tokenProvider";
+import { getAuthToken } from "../auth/tokenProvider.js";
 
 const baseURL = import.meta.env.VITE_API_URL || "";
-const timeout = import.meta.env.VITE_API_TIMEOUT || 5000;
-
-// debug switch: localStorage.setItem("HTTP_DEBUG","1") open, removeItem to close
-const isHttpDebug = () => localStorage.getItem("HTTP_DEBUG") === "1";
-const mask = (v) =>
-  v && typeof v === "string"
-    ? v.replace(/([A-Za-z0-9_\-]{6})[A-Za-z0-9_\-]+/g, "$1***")
-    : v;
-// ascending ID
-let RID = 0;
+const timeout = Number(import.meta.env.VITE_API_TIMEOUT) || 5000;
 
 export const http = axios.create({
   baseURL,
@@ -47,29 +38,49 @@ const genKey = (config) => {
   ].join("&");
 };
 function attachDedupe(config) {
-  // set config._dedupe as false if we need to close dedupe
-  if (config._dedupe === false) return config;
+  // keep the caller's own signal (null when there is none) across retries
+  if (config._callerSignal === undefined) {
+    config._callerSignal = config.signal ?? null;
+  }
+  const caller = config._callerSignal;
+  config.signal = caller ?? undefined;
+  config._dedupeKey = null;
+
+  // only GETs are deduplicated; set config._dedupe = false to opt out
+  const method = String(config.method || "get").toLowerCase();
+  if (config._dedupe === false || method !== "get") return config;
+
   const policy = config._dedupePolicy || "last"; // "first" | "last"
   const key = genKey(config);
   const prev = pendingRequests.get(key);
 
   if (prev) {
+    // a retry must not cancel a request that was made after the original
+    if (config._isRetry) return config;
     if (policy === "first") {
       throw new axios.CanceledError("DEDUPED_FIRST_WINS");
-    } else {
-      prev.abort("DEDUPED");
     }
+    prev.abort("DEDUPED");
   }
 
   const controller = new AbortController();
+  if (caller?.aborted) {
+    controller.abort();
+  } else {
+    caller?.addEventListener?.("abort", () => controller.abort(), {
+      once: true,
+    });
+  }
   config.signal = controller.signal;
   pendingRequests.set(key, controller);
   config._dedupeKey = key;
+  config._dedupeController = controller;
   return config;
 }
 function clearDedupe(config) {
   const key = config?._dedupeKey;
-  if (key) {
+  // an aborted older request must not remove the newer request's entry
+  if (key && pendingRequests.get(key) === config._dedupeController) {
     pendingRequests.delete(key);
   }
 }
@@ -80,7 +91,6 @@ http.interceptors.request.use(async (cfg) => {
     cfg._withAuth = false;
   }
 
-  cfg._dedupe = cfg._dedupe !== false;
   cfg._retries = typeof cfg._retries === "number" ? cfg._retries : 0;
   cfg._retryDelayBase =
     typeof cfg._retryDelayBase === "number" ? cfg._retryDelayBase : 300;
@@ -95,134 +105,74 @@ http.interceptors.request.use(async (cfg) => {
     }
   }
 
-  // Attach auth token
-  // const { getToken } = useAuth();
-  const token = await getAuthToken();
-  // console.log("Auth token:", token);
-
-  if (cfg._withAuth === true || (cfg._withAuth === "optional" && token)) {
-    cfg.headers = cfg.headers || {};
-    cfg.headers["Authorization"] = `Bearer ${token}`;
+  // Attach auth token (_freshToken is set after a 401)
+  if (cfg._withAuth === true || cfg._withAuth === "optional") {
+    const token = cfg._freshToken || (await getAuthToken());
+    if (token) {
+      cfg.headers = cfg.headers || {};
+      cfg.headers["Authorization"] = `Bearer ${token}`;
+    }
   }
+
   // Attach deduplication
-  cfg = attachDedupe(cfg);
-
-  cfg._rid = ++RID;
-  cfg._t0 =
-    typeof performance !== "undefined" && performance.now
-      ? performance.now()
-      : Date.now();
-  if (isHttpDebug()) {
-    const { method, baseURL, url, params, data, _dedupePolicy, _retries } = cfg;
-    const fullUrl = baseURL ? new URL(url, baseURL).toString() : url;
-    // 不展示完整 token
-    const headers = { ...(cfg.headers || {}) };
-    if (headers.Authorization)
-      headers.Authorization = mask(headers.Authorization);
-
-    console.groupCollapsed(
-      `%cHTTP ↗ [${cfg._rid}] ${String(
-        method || "GET"
-      ).toUpperCase()} ${fullUrl}`,
-      "color:#0B7285"
-    );
-    console.log("params:", params);
-    console.log("data:", data instanceof FormData ? "[FormData]" : data);
-    console.log(
-      "dedupePolicy:",
-      _dedupePolicy || "last",
-      "retries:",
-      _retries || 0
-    );
-    console.log("headers:", headers);
-    console.groupEnd();
-  }
-  return cfg;
+  return attachDedupe(cfg);
 });
-
-const logDone = (cfg, outcome, extra = {}) => {
-  if (!isHttpDebug()) {
-    return;
-  }
-  const t1 =
-    typeof performance !== "undefined" && performance.now
-      ? performance.now()
-      : Date.now();
-  const dt = cfg?._t0 != null ? (t1 - cfg._t0).toFixed(1) : "n/a";
-  console.groupCollapsed(
-    `%cHTTP ↙ [${cfg?._rid ?? "?"}] ${outcome} (${dt} ms)`,
-    outcome === "OK" ? "color:#2B8A3E" : "color:#C92A2A"
-  );
-  console.log("config:", cfg);
-  console.log("extra:", extra);
-  console.groupEnd();
-};
 
 // response interception
 http.interceptors.response.use(
   (res) => {
     clearDedupe(res.config);
-    logDone(res.config, "OK", { status: res.status, data: res.data });
     return res.data;
   },
   async (error) => {
     const cfg = error.config || {};
     clearDedupe(cfg);
     if (axios.isCancel(error)) {
-      logDone(cfg, "CANCELLED", { reason: error.message });
       return Promise.reject(error);
     }
 
     const status = error.response?.status;
 
-    // 401: retake token and retry request, force skip token cache
+    // 401: retake token and retry request, force skip token cache.
+    // Safe for writes too: the server rejected the request before acting.
     if (status === 401 && !cfg._retriedOnce && cfg._withAuth) {
       cfg._retriedOnce = true;
       const fresh = await getAuthToken({ force: true });
       if (fresh) {
-        cfg.headers = cfg.headers || {};
-        cfg.headers["Authorization"] = `Bearer ${fresh}`;
-        logDone(cfg, "RETRYING 401", { status, code: "UNAUTHORIZED" });
+        cfg._freshToken = fresh;
+        cfg._isRetry = true;
         return http(cfg);
       }
-      logDone(cfg, "UNAUTHORIZED 401", { status, code: "UNAUTHORIZED" });
       return Promise.reject({
         status,
         code: "UNAUTHORIZED",
-        message: " Please sign in",
+        message: "Please sign in",
         raw: error,
       });
     }
 
-    // Network Error or 5x: retry, 2 times at most
+    // Network Error or 5xx: retry GETs only, 2 times at most
     const isNetwork = !error.response;
-    const isAxios = !!error.isAxiosError;
+    const isGet = String(cfg.method).toLowerCase() === "get";
     const retriable =
-      isAxios && (isNetwork || status >= 500) && (cfg._retries || 0) < 2;
+      isGet &&
+      !!error.isAxiosError &&
+      (isNetwork || status >= 500) &&
+      (cfg._retries || 0) < 2;
     if (retriable) {
       cfg._retries = (cfg._retries || 0) + 1;
+      cfg._isRetry = true;
       const delay =
-        (cfg._retryDelayBase || 300) * Math.pow(2, cfg._retries - 1);
-      logDone(cfg, "RETRYING SCHEDULED", {
-        status: status ?? "NO_RESPONSE",
-        attempt: cfg._retries,
-        reason: error.message,
-      });
+        (cfg._retryDelayBase ?? 300) * Math.pow(2, cfg._retries - 1);
       await new Promise((resolve) => setTimeout(resolve, delay));
       return http(cfg);
     }
-    const uniqueError = {
+    return Promise.reject({
       status,
       code: error?.response?.data?.code || "UNIQUE_ERROR",
       message:
         error?.response?.data?.message || error.message || "Unique Error",
       raw: error,
-    };
-    logDone(cfg, "FAIL", {
-      status,
-      code: uniqueError.code,
-      message: uniqueError.message,
     });
-    return Promise.reject(uniqueError);
   }
 );

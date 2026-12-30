@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 const Search = () => {
@@ -5,15 +6,24 @@ const Search = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // start from the URL and follow it when it changes
+  const urlSearch = searchParams.get("search") ?? "";
+  const [query, setQuery] = useState(urlSearch);
+  const [seenSearch, setSeenSearch] = useState(urlSearch);
+  if (seenSearch !== urlSearch) {
+    setSeenSearch(urlSearch);
+    setQuery(urlSearch);
+  }
+
   const handleKeyPress = (e) => {
-    if (e.key === "Enter") {
-      const query = e.target.value;
-      if (location.pathname === "/posts") {
-        setSearchParams({ ...Object.fromEntries(searchParams), search: query });
-      } else {
-        navigate(`/posts?search=${query}`);
-      }
-    }
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    const onPosts = location.pathname === "/posts";
+    const next = new URLSearchParams(onPosts ? searchParams : undefined);
+    if (query) next.set("search", query);
+    else next.delete("search");
+
+    if (onPosts) setSearchParams(next);
+    else navigate(`/posts?${next}`);
   };
   return (
     <div className="bg-gray-100 rounded-full p-2 flex items-center gap-2">
@@ -31,6 +41,9 @@ const Search = () => {
       <input
         type="text"
         placeholder="Search a post ..."
+        aria-label="Search posts"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
         className="bg-transparent outline-none"
         onKeyDown={handleKeyPress}
       />

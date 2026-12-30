@@ -1,45 +1,46 @@
 let _getToken = null;
-let inflightPromise = null;
-let inflightAt = 0;
+let inflight = null; // { promise, at, skipCache }
 
 export function setAuthTokenProvider(fn) {
   _getToken = typeof fn === "function" ? fn : null;
+  inflight = null;
 }
 
 export function clearAuthTokenProvider() {
-  _getToken = null;
+  setAuthTokenProvider(null);
 }
 
 /**
  * Get the authentication token
- * @param {*} opt
+ * @param {object} opt
  * @param {boolean} opt.force - Force a refresh of the token
  * @param {boolean} opt.skipCache - Skip the cache and fetch a new token
- * @returns
+ * @returns {Promise<string|null>}
  */
 export async function getAuthToken(opt = {}) {
-  const { force = false, skipCache = false } = opt;
+  const skipCache = Boolean(opt.force || opt.skipCache);
+  if (!_getToken) return null;
+
+  // share calls made close together, but a forced call needs a forced result
   const now = Date.now();
-  if (inflightPromise && now - inflightAt < 200) {
-    return inflightPromise;
+  if (
+    inflight &&
+    now - inflight.at < 200 &&
+    (inflight.skipCache || !skipCache)
+  ) {
+    return inflight.promise;
   }
-  if (typeof _getToken !== "function") {
-    return null;
+
+  const getToken = _getToken;
+  const promise = Promise.resolve()
+    .then(() => getToken({ skipCache }))
+    .then((token) => token ?? null);
+  const entry = { promise, at: now, skipCache };
+  inflight = entry;
+
+  try {
+    return await promise;
+  } finally {
+    if (inflight === entry) inflight = null;
   }
-  inflightAt = now;
-  const p = Promise.resolve().then(() =>
-    _getToken({ skipCache: skipCache ?? force })
-  );
-  inflightPromise = p;
-  if (typeof _getToken === "function") {
-    try {
-      const token = await p;
-      return token ?? null;
-    } finally {
-      if (inflightPromise === p) {
-        inflightPromise = null;
-      }
-    }
-  }
-  return null;
 }

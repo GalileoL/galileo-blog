@@ -13,7 +13,7 @@ const PostListPage = () => {
         {open ? "Close" : "Filter or Search"}
       </button>
       <div className="flex flex-col-reverse md:flex-row gap-8">
-        <div>
+        <div className="flex-1 min-w-0">
           <PostList />
         </div>
         <div className={`${open ? "block" : "hidden"} md:block`}>

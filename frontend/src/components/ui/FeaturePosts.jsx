@@ -1,38 +1,22 @@
-import axios from "axios";
 import IKImage from "../imagekit/IKImage";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "react-toastify";
 import { format } from "timeago.js";
 import FeaturePostsSkeleton from "../skeletons/FeaturePostsSkeleton";
 import { PostsAPI } from "../../api/req_modules/posts";
-const fetchFeaturedPosts = async () => {
-  // const response = await axios.get(`${import.meta.env.VITE_API_URL}/posts`, {
-  //   params: {
-  //     featured: true,
-  //     limit: 4,
-  //     sort: "newest",
-  //   },
-  // });
-  console.log("Fetching featured posts...");
 
-  const posts = await PostsAPI.getPosts({
+const fetchFeaturedPosts = () =>
+  PostsAPI.getPosts({
     featured: true,
     limit: 4,
     sort: "newest",
   });
-  console.log("Fetched featured posts:", posts);
-  return posts || [];
-};
 
 const FeaturePosts = () => {
-  console.log("it comes to FeaturePosts");
   const { isPending, error, data } = useQuery({
     queryKey: ["featuredPosts"],
-    queryFn: () => fetchFeaturedPosts(),
+    queryFn: fetchFeaturedPosts,
   });
-  console.log("FeaturePosts data:", data);
-  console.log("FeaturePosts error:", error);
 
   if (isPending) return <FeaturePostsSkeleton />;
   if (error) return <div>Error: {error.message ?? "Unknown error"}</div>;

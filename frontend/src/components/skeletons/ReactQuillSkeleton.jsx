@@ -1,6 +1,6 @@
 import Skeleton from "./Skeleton";
 
-return (
+const ReactQuillSkeleton = ({ className = "" }) => (
   <div className={`bg-white shadow-md rounded-xl p-2 flex-1 ${className}`}>
     {/* toolbar */}
     <div className="flex items-center gap-2 mb-2">
@@ -21,3 +21,5 @@ return (
     </div>
   </div>
 );
+
+export default ReactQuillSkeleton;

@@ -3,10 +3,6 @@ import IKImage from "../imagekit/IKImage";
 import { format } from "timeago.js";
 
 const PostListItem = ({ post }) => {
-  console.log("PostListItem post:", post);
-  // check if img is not empty
-  console.log("PostListItem post.img:", post.img);
-
   return (
     <div className="flex flex-col xl:flex-row gap-8 mb-8">
       {/* image */}
@@ -29,12 +25,16 @@ const PostListItem = ({ post }) => {
         </Link>
         <div className="flex items-center gap-2 text-gray-500 text-sm ">
           <span>written by</span>
-          <Link
-            className="text-blue-800"
-            to={`/posts?author=${post.user.username}`}
-          >
-            {post.user.username}
-          </Link>
+          {post.user ? (
+            <Link
+              className="text-blue-800"
+              to={`/posts?author=${encodeURIComponent(post.user.username)}`}
+            >
+              {post.user.username}
+            </Link>
+          ) : (
+            <span>Deleted user</span>
+          )}
           <span>on</span>
           <Link className="text-blue-800" to={`/posts?cat=${post.category}`}>
             {post.category}

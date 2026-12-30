@@ -1,9 +1,8 @@
 import { Link } from "react-router-dom";
 import Search from "./Search";
+import { BROWSE_CATEGORIES } from "../../constants/categories.js";
 
 const MainCategories = () => {
-  console.log("it comes to MainCategories");
-
   return (
     <div className="hidden md:flex bg-white rounded-3xl xl:rounded-full p-4 shadow-lg items-center justify-between gap-8">
       {/* links */}
@@ -14,36 +13,15 @@ const MainCategories = () => {
         >
           All posts
         </Link>
-        <Link
-          to="/posts?cat=web-design"
-          className="hover:text-blue-800 rounded-full px-4 py-2"
-        >
-          Web Design
-        </Link>
-        <Link
-          to="/posts?cat=development"
-          className="hover:text-blue-800 rounded-full px-4 py-2"
-        >
-          Development
-        </Link>
-        <Link
-          to="/posts?cat=database"
-          className="hover:text-blue-800 rounded-full px-4 py-2"
-        >
-          Database
-        </Link>
-        <Link
-          to="/posts?cat=seo"
-          className="hover:text-blue-800 rounded-full px-4 py-2"
-        >
-          Search Engines
-        </Link>
-        <Link
-          to="/posts?cat=marketing"
-          className="hover:text-blue-800 rounded-full px-4 py-2"
-        >
-          Marketing
-        </Link>
+        {BROWSE_CATEGORIES.map(({ value, label }) => (
+          <Link
+            key={value}
+            to={`/posts?cat=${value}`}
+            className="hover:text-blue-800 rounded-full px-4 py-2"
+          >
+            {label}
+          </Link>
+        ))}
       </div>
       <span className="text-xl font-medium">|</span>
       {/* search */}

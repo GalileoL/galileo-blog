@@ -1,18 +1,17 @@
 import { http } from "../http.js";
 export const PostsAPI = {
   uploadAuth() {
-    return http.post("/posts/upload-auth");
+    // each token is single use, so concurrent uploads must not be deduplicated
+    return http.get("/posts/upload-auth", { _withAuth: true, _dedupe: false });
   },
   getPosts(params) {
-    console.log("Fetching posts with params:", params);
-
     return http.get("/posts", {
       params: params,
       _withAuth: false, // Assuming posts can be fetched without auth
     });
   },
   getPostBySlug(slug) {
-    return http.get(`/posts/${slug}`, { _withAuth: false });
+    return http.get(`/posts/${encodeURIComponent(slug)}`, { _withAuth: false });
   },
   createPost(newPost) {
     return http.post("/posts", newPost, { _withAuth: true });

@@ -21,6 +21,21 @@ const IKImage = ({ src, alt, className, width, height }) => {
     }
   }, []);
 
+  // absolute URLs outside our ImageKit endpoint (e.g. Clerk avatars) load as-is
+  const endpoint = import.meta.env.VITE_IMAGEKIT_URL_ENDPOINT;
+  if (/^https?:\/\//i.test(src) && !(endpoint && src.startsWith(endpoint))) {
+    return (
+      <img
+        src={src}
+        alt={alt}
+        className={className}
+        width={width}
+        height={height}
+        loading="lazy"
+      />
+    );
+  }
+
   return (
     <Image
       urlEndpoint={import.meta.env.VITE_IMAGEKIT_URL_ENDPOINT}
