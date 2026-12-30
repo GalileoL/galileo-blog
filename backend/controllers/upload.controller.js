@@ -157,7 +157,10 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
 
   // published since the client checked
   const finalName = `${overallHash}__${safeName}`;
-  if (fs.existsSync(path.join(userFiles, finalName))) {
+  const published = await fsp
+    .stat(path.join(userFiles, finalName))
+    .catch(() => null);
+  if (published?.size === size) {
     return fail(res, 409, "File already exists", {
       exists: true,
       url: fileUrl(userId, finalName),
@@ -184,6 +187,9 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
   );
   if (previous) {
     const { id, dir, meta } = previous;
+    const completing = () =>
+      fail(res, 409, "This file is being completed, try again later");
+    if (isLocked(dir)) return completing();
     const resumed = await writeJsonAtomic(path.join(dir, "meta.json"), {
       ...meta,
       ts: Date.now(),
@@ -191,9 +197,7 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
       () => true,
       () => false // just finished or removed, start over
     );
-    if (isLocked(dir)) {
-      return fail(res, 409, "This file is being completed, try again later");
-    }
+    if (isLocked(dir)) return completing(); // started during the write
     if (resumed) {
       return res.json({ uploadId: id, chunkSize: meta.chunkSize });
     }
@@ -384,9 +388,10 @@ const mergeParts = async (dir, userFiles, meta) => {
   const finalPath = path.join(userFiles, finalName);
   const url = fileUrl(userId, finalName);
 
-  if (fs.existsSync(finalPath)) {
-    const stat = await fsp.stat(finalPath);
-    return { already: true, size: stat.size, url };
+  // a damaged file (wrong size) is replaced
+  const published = await fsp.stat(finalPath).catch(() => null);
+  if (published?.size === size) {
+    return { already: true, size, url };
   }
 
   //  chunk manifest and verification

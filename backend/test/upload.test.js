@@ -291,6 +291,14 @@ describe("upload", () => {
     const published = await post("/init", ALICE, describeFile(data, "a.txt"));
     assert.equal(published.status, 409);
     assert.equal(published.body.exists, true);
+
+    // a truncated file on disk is not reported as uploaded, but replaced
+    const file = path.join(FILES_DIR, "user_alice", `${sha256(data)}__a.txt`);
+    await fsp.writeFile(file, "lock");
+    const again = await init(data);
+    await sendChunk(again, 0, data);
+    assert.equal((await post(`/${again}/complete`, ALICE)).status, 200);
+    assert.deepEqual(await fsp.readFile(file), data);
   });
 
   test("simultaneous completes publish the file once", async () => {
