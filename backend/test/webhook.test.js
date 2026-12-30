@@ -1,0 +1,103 @@
+import { after, before, beforeEach, mock, test } from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import { Webhook } from "svix";
+import { WEBHOOK_SECRET } from "./env.js";
+import { clearDB, startDB, stopDB } from "./helpers.js";
+import app from "../app.js";
+import User from "../models/user.model.js";
+
+const send = (event, { secret = WEBHOOK_SECRET } = {}) => {
+  const payload = JSON.stringify(event);
+  const now = new Date();
+  return request(app)
+    .post("/api/webhooks/clerk")
+    .set("Content-Type", "application/json")
+    .set("svix-id", "msg_1")
+    .set("svix-timestamp", String(Math.floor(now / 1000)))
+    .set("svix-signature", new Webhook(secret).sign("msg_1", now, payload))
+    .send(payload);
+};
+
+const userData = (data) => ({
+  id: "user_1",
+  username: "ann",
+  image_url: "https://img.example.com/1.png",
+  primary_email_address_id: "e2",
+  email_addresses: [
+    { id: "e1", email_address: "old@example.com" },
+    { id: "e2", email_address: "ann@example.com" },
+  ],
+  ...data,
+});
+
+before(startDB);
+after(stopDB);
+beforeEach(async () => {
+  mock.restoreAll();
+  await clearDB();
+});
+
+test("a bad or missing signature is rejected", async () => {
+  const event = { type: "user.created", data: userData() };
+  const secret = "whsec_" + Buffer.from("another-secret-value").toString("base64");
+  assert.equal((await send(event, { secret })).status, 400);
+  const unsigned = await request(app).post("/api/webhooks/clerk").send(event);
+  assert.equal(unsigned.status, 400);
+  assert.ok(unsigned.body.message);
+  assert.equal(await User.countDocuments(), 0);
+});
+
+test("duplicate and concurrent events create one user", async () => {
+  const event = { type: "user.created", data: userData() };
+  const all = await Promise.all([send(event), send(event), send(event)]);
+  assert.deepEqual(
+    all.map((res) => res.status),
+    [200, 200, 200]
+  );
+  assert.equal((await send(event)).status, 200);
+
+  const users = await User.find();
+  assert.equal(users.length, 1);
+  assert.equal(users[0].username, "ann");
+  assert.equal(users[0].email, "ann@example.com");
+  assert.equal(users[0].img, "https://img.example.com/1.png");
+});
+
+test("update changes the profile and keeps saved posts", async () => {
+  await send({ type: "user.created", data: userData() });
+  await User.updateOne({}, { savedPosts: ["p1"] });
+  await send({ type: "user.updated", data: userData({ username: "anna" }) });
+  const user = await User.findOne();
+  assert.equal(user.username, "anna");
+  assert.deepEqual([...user.savedPosts], ["p1"]);
+});
+
+test("users without username or email are stored", async () => {
+  for (const id of ["user_1", "user_2"]) {
+    const data = userData({ id, username: null, email_addresses: [] });
+    const res = await send({ type: "user.created", data });
+    assert.equal(res.status, 200);
+  }
+  assert.equal(await User.countDocuments(), 2);
+});
+
+test("delete removes the user, unknown events are accepted", async () => {
+  await send({ type: "user.created", data: userData() });
+  const event = { type: "user.deleted", data: { id: "user_1", deleted: true } };
+  assert.equal((await send(event)).status, 200);
+  assert.equal((await send(event)).status, 200);
+  assert.equal(await User.countDocuments(), 0);
+  const other = await send({ type: "session.created", data: { id: "sess_1" } });
+  assert.equal(other.status, 200);
+});
+
+test("a database failure asks Clerk to retry", async () => {
+  mock.method(console, "error", () => {});
+  mock.method(User, "updateOne", async () => {
+    throw new Error("db down");
+  });
+  const res = await send({ type: "user.created", data: userData() });
+  assert.equal(res.status, 500);
+  assert.deepEqual(res.body, { message: "Internal server error" });
+});

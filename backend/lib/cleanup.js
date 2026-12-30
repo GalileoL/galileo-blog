@@ -1,11 +1,22 @@
 import * as fsp from "node:fs/promises";
 import path from "node:path";
-import { rimraf } from "rimraf";
-import { TMP_DIR } from "./storage.js";
+import { TMP_DIR, ensureDir } from "./storage.js";
 import { TMP_EXPIRE_MS } from "./config.js";
+
+// last activity of an upload session
+const lastActive = async (uploadPath) => {
+  try {
+    const metaPath = path.join(uploadPath, "meta.json");
+    return JSON.parse(await fsp.readFile(metaPath, "utf-8")).ts || 0;
+  } catch (error) {
+    // no usable meta.json, the session may have just been created
+    return (await fsp.stat(uploadPath)).mtimeMs;
+  }
+};
 
 export const sweepTmp = async () => {
   try {
+    await ensureDir(TMP_DIR);
     const users = await fsp.readdir(TMP_DIR);
     const now = Date.now();
     for (const userId of users) {
@@ -19,14 +30,12 @@ export const sweepTmp = async () => {
 
       for (const uploadId of uploads) {
         const uploadPath = path.join(userTmp, uploadId);
-        const metaPath = path.join(uploadPath, "meta.json");
         try {
-          const meta = JSON.parse(await fsp.readFile(metaPath, "utf-8"));
-          if (now - (meta.ts || 0) > TMP_EXPIRE_MS) {
-            await rimraf(uploadPath);
+          if (now - (await lastActive(uploadPath)) > TMP_EXPIRE_MS) {
+            await fsp.rm(uploadPath, { recursive: true, force: true });
           }
         } catch (error) {
-          await rimraf(uploadPath);
+          console.error("Error sweeping upload:", uploadPath, error);
         }
       }
     }

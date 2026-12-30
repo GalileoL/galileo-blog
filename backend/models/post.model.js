@@ -1,5 +1,15 @@
 import mongoose from "mongoose";
 const { Schema } = mongoose;
+
+export const CATEGORIES = [
+  "general",
+  "web-design",
+  "development",
+  "databases",
+  "seo",
+  "marketing",
+];
+
 const postSchema = new Schema(
   {
     user: {
@@ -41,5 +51,11 @@ const postSchema = new Schema(
   },
   { timestamps: true }
 );
+
+// for the post list: sort, by category, by author
+postSchema.index({ createdAt: -1 });
+postSchema.index({ visit: -1, createdAt: -1 });
+postSchema.index({ category: 1, createdAt: -1 });
+postSchema.index({ user: 1, createdAt: -1 });
 
 export default mongoose.model("Post", postSchema);

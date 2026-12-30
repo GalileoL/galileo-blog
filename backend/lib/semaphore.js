@@ -11,14 +11,24 @@ export class Semaphore {
       return;
     }
     await new Promise((res) => this.queue.push(res));
-    this.count++;
   }
 
   release() {
-    this.count--;
-    if (this.queue.length > 0) {
-      const next = this.queue.shift();
-      if (next) next();
+    const next = this.queue.shift();
+    if (next) {
+      next(); // hand the slot over, count stays the same
+    } else {
+      this.count--;
+    }
+  }
+
+  // hold a slot until fn is settled
+  async run(fn) {
+    await this.acquire();
+    try {
+      return await fn();
+    } finally {
+      this.release();
     }
   }
 }

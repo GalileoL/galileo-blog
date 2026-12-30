@@ -4,9 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test \"test/*.test.js\"",
     "start:prod": "node --env-file=.env.production index.js",
-    "dev": "nodemon --exec \"node --env-file=.env.development index.js\""
+    "dev": "nodemon --ignore storage/ --ignore test/ --exec \"node --env-file=.env.development index.js\""
   },
   "keywords": [],
   "author": "",
@@ -19,13 +19,13 @@
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "imagekit": "^6.0.0",
-    "jsdom": "^26.1.0",
-    "mime-types": "^3.0.1",
-    "mongodb": "^6.18.0",
-    "mongoose": "^8.17.0",
-    "multer": "^2.0.2",
-    "nodemon": "^3.1.10",
-    "rimraf": "^6.0.1",
+    "jsdom": "^31.3.0",
+    "mongoose": "^9.14.1",
     "svix": "^1.70.0"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.1.0",
+    "nodemon": "^3.1.15",
+    "supertest": "^7.3.2"
   }
 }

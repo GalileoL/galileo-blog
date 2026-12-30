@@ -1,15 +1,21 @@
-import ImageKit from "imagekit";
-import Post from "../models/post.model.js";
+import Comment from "../models/comment.model.js";
+import Post, { CATEGORIES } from "../models/post.model.js";
 import User from "../models/user.model.js";
-import { sanitizeHTML } from "../lib/sanitize.js";
+import { imagekit, removeTempTag } from "../lib/imagekit.js";
+import { sanitizeHTML, isEmptyHTML } from "../lib/sanitize.js";
+import { RESERVED_SLUGS, slugify } from "../lib/slug.js";
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 export const getPosts = async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 2; // Number of posts per page
+  if (Object.values(req.query).some((value) => typeof value !== "string")) {
+    return res.status(400).json({ message: "Invalid query parameters" });
+  }
+
+  const page = clamp(parseInt(req.query.page) || 1, 1, 1_000_000);
+  const limit = clamp(parseInt(req.query.limit) || 2, 1, 50); // Number of posts per page
 
   const query = {};
-
-  console.log("req.query:", req.query);
 
   const cat = req.query.cat;
   const author = req.query.author;
@@ -22,7 +28,10 @@ export const getPosts = async (req, res) => {
 
   if (searchQuery) {
     // search title with regex and case insensitive
-    query.title = { $regex: searchQuery, $options: "i" };
+    const escaped = searchQuery
+      .slice(0, 200)
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    query.title = { $regex: escaped, $options: "i" };
   }
 
   if (author) {
@@ -43,10 +52,10 @@ export const getPosts = async (req, res) => {
         sortObj = { createdAt: 1 };
         break;
       case "popular":
-        sortObj = { visit: -1 };
+        sortObj = { visit: -1, createdAt: -1 };
         break;
       case "trending":
-        sortObj = { visit: -1 };
+        sortObj = { visit: -1, createdAt: -1 };
         query.createdAt = {
           $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
         }; // Last 7 days
@@ -66,10 +75,8 @@ export const getPosts = async (req, res) => {
     .limit(limit)
     .skip((page - 1) * limit);
 
-  // get total count of posts
-  const totalPosts = await Post.countDocuments();
-
-  console.log("Total posts:", totalPosts);
+  // get total count of posts that match the filters
+  const totalPosts = await Post.countDocuments(query);
 
   const hasMore = totalPosts > page * limit;
   res.status(200).send({ posts, hasMore });
@@ -78,121 +85,104 @@ export const getPosts = async (req, res) => {
 export const getPostBySlug = async (req, res) => {
   const { slug } = req.params;
   const post = await Post.findOne({ slug }).populate("user", "username img");
+  if (!post) {
+    return res.status(404).json({ message: "Post not found" });
+  }
   res.status(200).json(post);
 };
 
-export const createPost = async (req, res) => {
-  const clerkUserId = req.auth().userId;
-  if (!clerkUserId) {
-    return res.status(401).json({ message: "Unauthorized in createPost" });
+// save the post under the first free slug: title, title-2, title-3...
+const saveWithUniqueSlug = async (fields) => {
+  const base = slugify(fields.title);
+  for (let counter = 1; ; counter++) {
+    const slug = counter === 1 ? base : `${base}-${counter}`;
+    if (RESERVED_SLUGS.has(slug) || (await Post.exists({ slug }))) continue;
+    try {
+      return await Post.create({ ...fields, slug });
+    } catch (error) {
+      // another request took the slug in the meantime, try the next one
+      if (error.code !== 11000 || !error.keyPattern?.slug) throw error;
+    }
   }
+};
 
-  // const user = await User.findOne({ clerkId: clerkUserId });
-  const user = await User.findOne({ clerkUserId });
+export const createPost = async (req, res) => {
+  const user = await User.findOne({ clerkUserId: req.userId });
   if (!user) {
     return res.status(404).json({ message: "User not found" });
   }
 
-  // log body
-  console.log(req.body);
-  let imageFileName = req.body.img || "";
-  if (imageFileName.startsWith("/")) {
-    imageFileName = imageFileName.slice(1);
+  const {
+    title,
+    content,
+    desc = "",
+    img = "",
+    category = "general",
+  } = req.body || {};
+  if (typeof title !== "string" || !title.trim()) {
+    return res.status(400).json({ message: "Title is required" });
   }
-  let imagekitFileId = req.body.imagekitFileId || "";
-
-  // search fileId in imagekit by fileName
-  if (imageFileName) {
-    try {
-      const fileDetails = await imagekit.listFiles({
-        searchQuery: `name:${imageFileName} AND tags IN ["temp"]`,
-        limit: 1,
-      });
-      if (!fileDetails) {
-        console.log("File not found in ImageKit:", imageFileName);
-      }
-      console.log("Image file details:", fileDetails);
-      imagekitFileId = fileDetails.fileId;
-    } catch (error) {
-      console.error("Error fetching image details:", error);
-    }
+  if (typeof content !== "string") {
+    return res.status(400).json({ message: "Content is required" });
   }
-
-  // remove temp tags in imagekit library for uploaded images
-  if (imagekitFileId) {
-    try {
-      await imagekit.bulkRemoveTags([imagekitFileId], ["temp"]);
-    } catch (error) {
-      console.error("Error removing temp tags:", error);
-    }
+  if (typeof desc !== "string" || typeof img !== "string") {
+    return res.status(400).json({ message: "desc and img must be strings" });
+  }
+  if (!CATEGORIES.includes(category)) {
+    return res.status(400).json({ message: "Invalid category" });
   }
 
   // use sanitize to prevent XSS attacks
-  const safeContent = sanitizeHTML(req.body.content);
-
-  // Generate a slug from the title
-  let slug = req.body.title.replace(/ /g, "-").toLowerCase();
-
-  let existingPost = await Post.findOne({ slug });
-  let counter = 2;
-  while (existingPost) {
-    slug = `${slug}-${counter}`;
-    existingPost = await Post.findOne({ slug });
-    counter++;
+  const safeContent = sanitizeHTML(content);
+  if (isEmptyHTML(safeContent)) {
+    return res.status(400).json({ message: "Content is required" });
   }
 
-  // console.log("request body:", req.body);
-
-  const newPost = new Post({
-    ...req.body,
-    slug,
-    user: user._id,
+  const post = await saveWithUniqueSlug({
+    title: title.trim(),
+    desc,
+    img,
+    category,
     content: safeContent,
+    user: user._id,
   });
 
-  // console.log("New post created:", newPost);
+  // not awaited, a slow ImageKit should not delay the response
+  if (img) removeTempTag(img);
 
-  const post = await newPost.save();
-  res.status(201).send(post);
+  res.status(201).json(post);
 };
 
 export const deletePost = async (req, res) => {
-  const clerkUserId = req.auth().userId;
-  // console.log(clerkUserId);
-  // console.log(req.auth());
-  if (!clerkUserId) {
-    return res.status(401).json({ message: "Unauthorized in deletePost" });
-  }
+  const { id } = req.params;
 
   const role = req.auth().sessionClaims?.metadata?.role || "user";
   if (role === "admin") {
-    await Post.findByIdAndDelete(req.params.id);
+    await Post.findByIdAndDelete(id);
+    await Comment.deleteMany({ post: id });
     return res.status(200).send("Post deleted successfully");
   }
 
-  const user = await User.findOne({ clerkUserId });
+  const user = await User.findOne({ clerkUserId: req.userId });
   if (!user) {
     return res.status(404).json({ message: "User not found" });
   }
 
   const deletePost = await Post.findOneAndDelete({
-    _id: req.params.id,
+    _id: id,
     user: user._id,
   });
 
   if (!deletePost) {
     return res.status(403).json({ message: "you can only delete your post" });
   }
+  await Comment.deleteMany({ post: id });
 
   res.status(200).send("Post deleted successfully");
 };
 
 export const featurePost = async (req, res) => {
-  const clerkUserId = req.auth().userId;
-  const postId = req.body.postId;
-  if (!clerkUserId) {
-    return res.status(401).json({ message: "Unauthorized in featurePost" });
-  }
+  const { postId } = req.body;
 
   const role = req.auth().sessionClaims?.metadata?.role || "user";
   if (role !== "admin") {
@@ -208,7 +198,7 @@ export const featurePost = async (req, res) => {
   const updatedPost = await Post.findByIdAndUpdate(
     postId,
     { isFeatured: !isFeatured },
-    { new: true } // Return the updated document
+    { returnDocument: "after" } // Return the updated document
   );
   // await post.save();
 
@@ -216,12 +206,6 @@ export const featurePost = async (req, res) => {
     .status(200)
     .json({ message: "Post featured status updated", post: updatedPost });
 };
-
-const imagekit = new ImageKit({
-  urlEndpoint: process.env.IMAGEKIT_URL_ENDPOINT,
-  publicKey: process.env.IMAGEKIT_PUBLIC_KEY,
-  privateKey: process.env.IMAGEKIT_PRIVATE_KEY,
-});
 
 export const uploadAuth = async (req, res) => {
   const result = imagekit.getAuthenticationParameters();
