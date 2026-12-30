@@ -85,10 +85,10 @@ function clearDedupe(config) {
   }
 }
 
-// Clerk user id in an "Authorization: Bearer <jwt>" value, or null
-const tokenUser = (value) => {
+// Clerk user id in a session token, or null
+const tokenUser = (token) => {
   try {
-    const payload = String(value).split(".")[1];
+    const payload = token.split(".")[1];
     return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))).sub;
   } catch {
     return null;
@@ -118,6 +118,12 @@ http.interceptors.request.use(async (cfg) => {
   // Attach auth token (_freshToken is set after a 401)
   if (cfg._withAuth === true || cfg._withAuth === "optional") {
     const token = cfg._freshToken || (await getAuthToken());
+    // a retry must not run under another account than the first attempt
+    const account = token ? tokenUser(token) : "signed out";
+    if (cfg._isRetry && cfg._account !== account) {
+      throw new Error("The signed-in account has changed");
+    }
+    cfg._account = account;
     if (token) {
       cfg.headers = cfg.headers || {};
       cfg.headers["Authorization"] = `Bearer ${token}`;
@@ -148,9 +154,7 @@ http.interceptors.response.use(
     if (status === 401 && !cfg._retriedOnce && cfg._withAuth) {
       cfg._retriedOnce = true;
       const fresh = await getAuthToken({ force: true });
-      // signed in as someone else meanwhile: never resend under their name
-      const sentAs = tokenUser(cfg.headers?.Authorization);
-      if (fresh && (!sentAs || sentAs === tokenUser(fresh))) {
+      if (fresh) {
         cfg._freshToken = fresh;
         cfg._isRetry = true;
         return http(cfg);

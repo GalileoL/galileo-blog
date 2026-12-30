@@ -97,6 +97,12 @@ describe("app", () => {
       .type("form")
       .send({ title: "Forged", content: "<p>x</p>" });
     assert.equal(res.status, 401);
+    const odd = await request(app)
+      .post("/api/posts")
+      .set("Cookie", `__session=${token}; __client_uat=${now - 60}; __clerk_db_jwt=dev`)
+      .set("Authorization", BOB.replace("Bearer", "bearer"))
+      .send({ title: "Mixed", content: "<p>x</p>" });
+    assert.equal(odd.status, 401);
     assert.equal(await Post.countDocuments(), 0);
   });
 
@@ -167,6 +173,7 @@ describe("posts", () => {
       { content: "<script>alert(1)</script>" },
       { category: "nope" },
       { img: 1 },
+      { content: `<img src="/a.png">`.repeat(101) },
     ];
     for (const body of invalid) {
       const res = await createPost(body);
@@ -224,13 +231,23 @@ describe("posts", () => {
   });
 
   test("temp tags of media in the content are removed", async () => {
+    imagekit.listFiles.mock.mockImplementation(async ({ path, name }) => [
+      { fileId: name, filePath: path === "/" ? `/${name}` : `${path}/${name}` },
+    ]);
     const base = "https://ik.imagekit.io/blog";
     await createPost({
       content:
         `<img src="${base}/a%20b.png"><img src="https://other.example/x.png">` +
         `<iframe class="ql-video" src="${base}/v/c.mp4?x=1&amp;y=2"></iframe>`,
     });
-    await waitFor(() => imagekit.listFiles.mock.callCount() === 2);
+    await waitFor(() => imagekit.bulkRemoveTags.mock.callCount() === 2);
+    assert.deepEqual(
+      imagekit.bulkRemoveTags.mock.calls.map((call) => call.arguments),
+      [
+        [["a b.png"], ["temp"]],
+        [["c.mp4"], ["temp"]],
+      ]
+    );
     assert.deepEqual(
       imagekit.listFiles.mock.calls.map(({ arguments: [q] }) => [q.path, q.name]),
       [
@@ -326,8 +343,13 @@ describe("posts", () => {
     assert.equal(res.body.post.isFeatured, true);
     assert.ok(res.body.message);
 
-    await Promise.all([1, 2, 3].map(() => feature(ADMIN, { postId })));
-    assert.equal((await Post.findById(postId)).isFeatured, false);
+    // an even number of toggles: reading and writing separately would lose one
+    const both = await Promise.all([1, 2].map(() => feature(ADMIN, { postId })));
+    assert.deepEqual(
+      both.map((r) => r.body.post.isFeatured).sort(),
+      [false, true]
+    );
+    assert.equal((await Post.findById(postId)).isFeatured, true);
   });
 
   test("save toggles", async () => {
@@ -344,7 +366,13 @@ describe("posts", () => {
     assert.equal((await api("patch", "/api/users/save", BOB)).status, 400);
     assert.equal((await save({ _bsontype: "ObjectId" })).status, 400);
 
-    await Promise.all([1, 2, 3, 4].map(() => save(postId)));
+    const all = await Promise.all([1, 2, 3, 4].map(() => save(postId)));
+    assert.deepEqual(all.map((res) => res.body).sort(), [
+      "Post saved successfully",
+      "Post saved successfully",
+      "Post unsaved successfully",
+      "Post unsaved successfully",
+    ]);
     assert.deepEqual(await saved(), []);
     await save(postId);
     await Post.deleteOne({ _id: postId });

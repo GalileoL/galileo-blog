@@ -39,12 +39,10 @@ const toFilePath = (src) => {
   }
 };
 
-const MAX_MEDIA = 100; // one post must not flood the ImageKit api
-
 // the files used by a post, given as paths or urls
 export const removeTempTags = async (sources) => {
   const paths = new Set(sources.filter(Boolean).map(toFilePath).filter(Boolean));
-  for (const filePath of [...paths].slice(0, MAX_MEDIA)) {
+  for (const filePath of paths) {
     await removeTempTag(filePath);
   }
 };

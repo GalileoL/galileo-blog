@@ -5,6 +5,9 @@ import { imagekit, removeTempTags } from "../lib/imagekit.js";
 import { sanitizeHTML, isEmptyHTML, mediaUrls } from "../lib/sanitize.js";
 import { RESERVED_SLUGS, slugify } from "../lib/slug.js";
 
+// each one costs ImageKit api calls
+const MAX_MEDIA = 100;
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 export const getPosts = async (req, res) => {
@@ -138,6 +141,13 @@ export const createPost = async (req, res) => {
     return res.status(400).json({ message: "Content is required" });
   }
 
+  const media = mediaUrls(safeContent);
+  if (media.length > MAX_MEDIA) {
+    return res
+      .status(400)
+      .json({ message: `A post is limited to ${MAX_MEDIA} images and videos` });
+  }
+
   const post = await saveWithUniqueSlug({
     title: title.trim(),
     desc,
@@ -148,7 +158,7 @@ export const createPost = async (req, res) => {
   });
 
   // not awaited, a slow ImageKit should not delay the response
-  removeTempTags([img, ...mediaUrls(safeContent)]);
+  removeTempTags([img, ...media]);
 
   res.status(201).json(post);
 };

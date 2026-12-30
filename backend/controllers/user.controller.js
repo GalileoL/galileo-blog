@@ -38,7 +38,7 @@ export const savePost = async (req, res) => {
     return res.status(404).json({ message: "User not found" });
   }
 
-  if (before.savedPosts.includes(postId)) {
+  if ((before.savedPosts ?? []).includes(postId)) {
     return res.status(200).json("Post unsaved successfully");
   }
   if (!postExists) {

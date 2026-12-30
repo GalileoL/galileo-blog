@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 
 import {
   DEFAULT_CHUNK_SIZE,
+  MAX_OPEN_UPLOADS,
   MAX_UPLOAD_SIZE,
   TMP_EXPIRE_MS,
   USER_QUOTA_BYTES,
@@ -18,7 +19,7 @@ import {
   dirSize,
 } from "../lib/storage.js";
 import { runLimited, runQuotaCheck } from "../lib/concurrency.js";
-import { withLock } from "../lib/locks.js";
+import { isLocked, withLock } from "../lib/locks.js";
 import { makeSha256 } from "../lib/hash.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -43,6 +44,9 @@ const checkFileInfo = ({ filename, size, overallHash }) => {
   if (typeof filename !== "string" || !filename.trim()) {
     return "Invalid request: filename is required";
   }
+  if (filename.length > 1000) {
+    return "Invalid request: filename is too long";
+  }
   if (!Number.isSafeInteger(size) || size <= 0) {
     return "Invalid request: size must be a positive integer";
   }
@@ -58,13 +62,19 @@ const fileUrl = (userId, finalName) =>
 const readMeta = async (dir) =>
   JSON.parse(await fsp.readFile(path.join(dir, "meta.json"), "utf8"));
 
-// unfinished uploads of a user: [{ id, dir, meta }]
+// unfinished uploads of a user: [{ id, dir, meta }]. MAX_OPEN_UPLOADS keeps
+// this short
 const listSessions = async (userTmp) => {
   const ids = await fsp.readdir(userTmp).catch(() => []);
   const sessions = await Promise.all(
     ids.map(async (id) => {
       const dir = path.join(userTmp, id);
-      const meta = await readMeta(dir).catch(() => null);
+      // no meta.json: just created or just removed. Any other error must not
+      // hide the space this upload has reserved
+      const meta = await readMeta(dir).catch((error) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
       return { id, dir, meta };
     })
   );
@@ -135,18 +145,40 @@ export const initUpload = async (req, res) => {
 const openSession = async (res, userId, { filename, size, mime, overallHash }) => {
   const { userTmp, userFiles } = getUserDirs(userId);
   const safeName = sanitizeFileName(filename);
-  const sessions = await listSessions(userTmp);
+
+  // published since the client checked
+  const finalName = `${overallHash}__${safeName}`;
+  if (fs.existsSync(path.join(userFiles, finalName))) {
+    return fail(res, 409, "File already exists", {
+      exists: true,
+      url: fileUrl(userId, finalName),
+    });
+  }
+
+  const sessions = [];
+  for (const session of await listSessions(userTmp)) {
+    const { dir, meta } = session;
+    const expired = Date.now() - meta.ts > TMP_EXPIRE_MS;
+    if (expired && !isLocked(dir)) {
+      // don't let it hold space until the next sweep
+      await withLock(dir, () => fsp.rm(dir, { recursive: true, force: true }));
+    } else {
+      sessions.push(session);
+    }
+  }
 
   // continue an interrupted upload of the same file
   const previous = sessions.find(
     ({ meta }) =>
       meta.overallHash === overallHash &&
       meta.size === size &&
-      meta.safeName === safeName &&
-      Date.now() - meta.ts < TMP_EXPIRE_MS
+      meta.safeName === safeName
   );
   if (previous) {
     const { id, dir, meta } = previous;
+    if (isLocked(dir)) {
+      return fail(res, 409, "This file is being completed, try again later");
+    }
     const resumed = await writeJsonAtomic(path.join(dir, "meta.json"), {
       ...meta,
       ts: Date.now(),
@@ -157,6 +189,12 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
     if (resumed) {
       return res.json({ uploadId: id, chunkSize: meta.chunkSize });
     }
+  }
+
+  if (sessions.length >= MAX_OPEN_UPLOADS) {
+    return fail(res, 429, "Too many unfinished uploads", {
+      limit: MAX_OPEN_UPLOADS,
+    });
   }
 
   // a session reserves its full size, so parallel uploads can't exceed the quota
@@ -176,10 +214,9 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
 
   await writeJsonAtomic(path.join(dir, "meta.json"), {
     userId,
-    filename,
     safeName,
     size,
-    mime,
+    mime: typeof mime === "string" ? mime.slice(0, 100) : undefined,
     chunkSize: DEFAULT_CHUNK_SIZE,
     overallHash,
     ts: Date.now(),

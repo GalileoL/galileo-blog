@@ -128,6 +128,29 @@ test("removing the username does not publish the email", async () => {
   assert.equal((await stored()).username, "ann");
 });
 
+test("a username released by one user can be claimed by another", async () => {
+  await send({ type: "user.created", data: userData({ updated_at: 1 }) });
+  const removed = userData({ username: null, updated_at: 2 });
+  await send({ type: "user.updated", data: removed });
+  const claimed = (id, updated_at) =>
+    userData({ id, updated_at, email_addresses: [] });
+  const res = await send({
+    type: "user.created",
+    data: claimed("user_2", 3),
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await User.findOne({ username: "ann" })).clerkUserId, "user_2");
+  assert.equal((await stored()).username, "user_1");
+});
+
+test("a retry finishes an interrupted deletion check", async () => {
+  await send({ type: "user.deleted", data: { id: "user_1" } });
+  // as if the process had stopped right after inserting the user
+  await User.create({ clerkUserId: "user_1", username: "a", email: "a" });
+  await send({ type: "user.updated", data: userData({ updated_at: 9 }) });
+  assert.equal(await stored(), null);
+});
+
 test("a taken username is reported, so Clerk tries again", async () => {
   mock.method(console, "error", () => {});
   await send({ type: "user.created", data: userData() });

@@ -128,6 +128,39 @@ describe("PostMenuActions", () => {
     expect(saves("u2")).toBeUndefined();
   });
 
+  it("a late delete response does not touch the post shown now", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    let answer;
+    const gate = new Promise((r) => (answer = r));
+    mockNetwork(async (c) => {
+      if (c.method === "delete") await gate;
+      return [200, []];
+    });
+    const other = { ...post, _id: "p2", slug: "s2" };
+    const Page = () => {
+      const [shown, show] = useState(post);
+      return (
+        <>
+          <button onClick={() => show(other)}>next</button>
+          <PostMenuActions post={shown} />
+        </>
+      );
+    };
+    const { client } = renderWithProviders(<Page />);
+    client.setQueryData(["post", "s"], post);
+    client.setQueryData(["post", "s2"], other);
+
+    fireEvent.click(await screen.findByText("delete this post"));
+    await screen.findByText("Deleting...");
+    fireEvent.click(screen.getByText("next"));
+    answer();
+
+    await waitFor(() =>
+      expect(client.getQueryData(["post", "s"])).toBeUndefined()
+    );
+    expect(client.getQueryData(["post", "s2"])).toEqual(other);
+  });
+
   it("hides delete from other users", async () => {
     clerk.user = account("u2");
     mockNetwork(() => [200, []]);

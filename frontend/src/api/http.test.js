@@ -58,16 +58,24 @@ describe("auth", () => {
     expect(getToken).toHaveBeenCalledWith({ skipCache: true });
   });
 
-  it("does not resend a request as another user", async () => {
+  describe("when the account changes before a retry", () => {
     const jwt = (sub) => `h.${btoa(JSON.stringify({ sub }))}.s`;
-    setAuthTokenProvider(async ({ skipCache }) =>
-      jwt(skipCache ? "user_b" : "user_a")
-    );
-    const adapter = mockNetwork(() => [401, {}]);
-    await expect(
-      http.post("/a", {}, { _withAuth: true })
-    ).rejects.toMatchObject({ status: 401 });
-    expect(adapter).toHaveBeenCalledTimes(1);
+    it.each([
+      ["a write after a 401", "post", 401, jwt("user_a")],
+      ["a write sent while signed out", "post", 401, null],
+      ["a GET after a 500", "get", 500, jwt("user_a")],
+    ])("does not resend %s", async (_, method, status, firstToken) => {
+      let token = firstToken;
+      setAuthTokenProvider(async () => token);
+      const adapter = mockNetwork(() => {
+        token = jwt("user_b");
+        return [status, {}];
+      });
+      await expect(
+        http.request({ method, url: "/a", _withAuth: true, ...fast })
+      ).rejects.toMatchObject({ message: "The signed-in account has changed" });
+      expect(adapter).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("does not loop when the fresh token is rejected too", async () => {

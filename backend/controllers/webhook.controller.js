@@ -28,31 +28,53 @@ const upsertUser = async (data) => {
       },
       { $set: profile }
     );
+  const insertIfMissing = () =>
+    User.updateOne(
+      { clerkUserId },
+      { $setOnInsert: { username: email, ...profile } },
+      { upsert: true }
+    );
 
-  const { matchedCount } = await updateIfNewer();
+  // Clerk usernames are unique, so whoever held this one before has lost it:
+  // replace theirs with their Clerk id. Fails if theirs is the newer claim
+  const releaseUsername = () =>
+    User.updateOne(
+      { username: data.username, clerkUpdatedAt: { $not: { $gte: clerkUpdatedAt } } },
+      [{ $set: { username: "$clerkUserId" } }],
+      { updatePipeline: true }
+    );
+  const write = async (operation) => {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error.code !== 11000 || !error.keyPattern?.username) throw error;
+      await releaseUsername();
+      return operation();
+    }
+  };
+
+  if (await removeIfDeleted(clerkUserId)) return;
+
+  const { matchedCount } = await write(updateIfNewer);
   if (matchedCount === 0) {
     // unknown user, or a newer event was already applied
     try {
-      await User.updateOne(
-        { clerkUserId },
-        { $setOnInsert: { username: email, ...profile } },
-        { upsert: true }
-      );
+      await write(insertIfMissing);
     } catch (error) {
-      if (error.code !== 11000) throw error;
+      // another event inserted the user first
+      if (error.code !== 11000 || !error.keyPattern?.clerkUserId) throw error;
     }
-    // another event may have inserted the user first. If the insert failed
-    // for a taken username or email, report it so Clerk tries again
-    await updateIfNewer();
-    if (!(await User.exists({ clerkUserId }))) {
-      throw new Error("User could not be stored");
-    }
+    await write(updateIfNewer);
   }
 
-  // checked last, so a deletion at the same time wins too
-  if (await DeletedUser.exists({ clerkUserId })) {
-    await User.deleteOne({ clerkUserId });
-  }
+  // again, for a deletion that arrived meanwhile
+  await removeIfDeleted(clerkUserId);
+};
+
+const removeIfDeleted = async (clerkUserId) => {
+  if (!(await DeletedUser.exists({ clerkUserId }))) return false;
+  await User.deleteOne({ clerkUserId });
+  return true;
 };
 
 // Clerk retries every non-2xx response

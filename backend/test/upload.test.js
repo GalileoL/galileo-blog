@@ -1,4 +1,4 @@
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import * as crypto from "node:crypto";
 import * as fsp from "node:fs/promises";
@@ -145,6 +145,7 @@ describe("upload", () => {
       { size: "10" },
       { size: 2 ** 60 },
       { filename: "" },
+      { filename: "x".repeat(1001) },
       { filename: { a: 1 } },
     ];
     for (const change of invalid) {
@@ -282,9 +283,14 @@ describe("upload", () => {
 
     await withLock(sessionDir(id), async () => {
       assert.equal((await post(`/${id}/complete`, ALICE)).status, 409);
+      const again = await post("/init", ALICE, describeFile(data, "a.txt"));
+      assert.equal(again.status, 409);
       await sweepTmp();
     });
     assert.equal((await post(`/${id}/complete`, ALICE)).status, 200);
+    const published = await post("/init", ALICE, describeFile(data, "a.txt"));
+    assert.equal(published.status, 409);
+    assert.equal(published.body.exists, true);
   });
 
   test("simultaneous completes publish the file once", async () => {
@@ -336,6 +342,44 @@ describe("upload", () => {
     const accepted = all.filter((res) => res.status === 200).length;
     assert.equal(accepted, Math.floor(USER_QUOTA_BYTES / size));
     assert.ok(all.every((res) => [200, 403].includes(res.status)));
+  });
+
+  test("unfinished uploads are limited, expired ones make room", async () => {
+    const auth = bearer("user_many");
+    const start = (n, extra) =>
+      post("/init", auth, {
+        filename: `${n}`,
+        size: 1,
+        overallHash: sha256(`${n}`),
+        ...extra,
+      });
+    const first = await start(0, { mime: "x".repeat(100_000) });
+    const metaPath = path.join(
+      TMP_DIR,
+      "user_many",
+      first.body.uploadId,
+      "meta.json"
+    );
+    const text = await fsp.readFile(metaPath, "utf8");
+    assert.ok(text.length < 1000);
+    for (let n = 1; n < 20; n++) assert.equal((await start(n)).status, 200);
+    assert.equal((await start(20)).status, 429);
+    assert.equal((await start(1)).status, 200); // resumed
+
+    await fsp.writeFile(metaPath, JSON.stringify({ ...JSON.parse(text), ts: 1 }));
+    assert.equal((await start(20)).status, 200);
+    await assert.rejects(fsp.stat(metaPath), { code: "ENOENT" });
+  });
+
+  test("an unreadable upload never frees its reservation", async () => {
+    const auth = bearer("user_broken");
+    const id = await init(Buffer.from("x"), { auth });
+    const metaPath = path.join(TMP_DIR, "user_broken", id, "meta.json");
+    await fsp.writeFile(metaPath, "{broken");
+    const log = mock.method(console, "error", () => {});
+    const res = await post("/init", auth, describeFile(Buffer.from("y"), "y"));
+    log.mock.restore();
+    assert.equal(res.status, 500);
   });
 
   test("published files count whatever their extension", async () => {

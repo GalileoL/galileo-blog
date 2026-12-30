@@ -39,14 +39,16 @@ const PostMenuActions = ({ post }) => {
     queryClient.invalidateQueries({ queryKey: ["featuredPosts"] });
   };
 
+  // the page may show another post by the time a response arrives, so the
+  // callbacks use the post given to mutate()
   const deleteMutation = useMutation({
-    mutationFn: () => PostsAPI.deletePost(post._id),
-    onSuccess: () => {
+    mutationFn: (target) => PostsAPI.deletePost(target._id),
+    onSuccess: (data, target) => {
       invalidatePostLists();
       toast.success("Post deleted successfully");
       navigate("/");
-      queryClient.removeQueries({ queryKey: ["post", post.slug] });
-      queryClient.removeQueries({ queryKey: ["comments", post._id] });
+      queryClient.removeQueries({ queryKey: ["post", target.slug] });
+      queryClient.removeQueries({ queryKey: ["comments", target._id] });
     },
     onError: (error) => {
       toast.error(error.message || "Failed to delete post");
@@ -87,13 +89,13 @@ const PostMenuActions = ({ post }) => {
   });
 
   const featureMutation = useMutation({
-    mutationFn: () => PostsAPI.featurePost(post._id),
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ["post", post.slug] });
-      const prev = queryClient.getQueryData(["post", post.slug]);
+    mutationFn: (target) => PostsAPI.featurePost(target._id),
+    onMutate: async (target) => {
+      await queryClient.cancelQueries({ queryKey: ["post", target.slug] });
+      const prev = queryClient.getQueryData(["post", target.slug]);
 
       // Optimistically update the post's isFeatured status
-      queryClient.setQueryData(["post", post.slug], (old) =>
+      queryClient.setQueryData(["post", target.slug], (old) =>
         old ? { ...old, isFeatured: !old.isFeatured } : old
       );
 
@@ -102,21 +104,24 @@ const PostMenuActions = ({ post }) => {
     onSuccess: (res) => {
       toast.success(res.message);
     },
-    onError: (error, variables, context) => {
+    onError: (error, target, context) => {
+      // only if still cached: the post may have been deleted meanwhile
       if (context?.prev) {
-        queryClient.setQueryData(["post", post.slug], context.prev);
+        queryClient.setQueryData(["post", target.slug], (old) =>
+          old ? context.prev : old
+        );
       }
       toast.error(error.message || "Failed to feature post");
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["post", post.slug] });
+    onSettled: (data, error, target) => {
+      queryClient.invalidateQueries({ queryKey: ["post", target.slug] });
       invalidatePostLists();
     },
   });
 
   const handleDeletePost = () => {
     if (window.confirm("Are you sure you want to delete this post?")) {
-      deleteMutation.mutate();
+      deleteMutation.mutate(post);
     }
   };
 
@@ -138,7 +143,7 @@ const PostMenuActions = ({ post }) => {
       return;
     }
 
-    featureMutation.mutate();
+    featureMutation.mutate(post);
   };
 
   return (
