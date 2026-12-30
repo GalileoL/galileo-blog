@@ -41,7 +41,7 @@ A full-stack blog platform built with **React + Vite**, **Node.js/Express**, **M
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22.22.2+ or 24.15+
 - MongoDB Atlas cluster
 - Clerk application (Frontend Publishable Key & Backend Secret Key)
 - ImageKit account (urlEndpoint, publicKey, privateKey)
@@ -55,7 +55,7 @@ cd galileo-blog
 # Backend setup
 cd backend && npm i
 npm run dev                          # Development with .env.development
-npm start:prod                       # Production with .env.production
+npm run start:prod                       # Production with .env.production
 
 # Frontend setup (in another terminal)
 cd ../frontend && npm i
@@ -91,6 +91,15 @@ Use the provided `.env.example` files as templates. Ensure you set the required 
 
 **Important:** Remember to configure the Clerk webhook endpoint in your Clerk dashboard (`/api/webhooks/clerk`) to ensure the authentication system works properly with user creation and updates.
 
+### Tests
+
+```bash
+cd backend && npm test               # No .env needed (in-memory MongoDB)
+cd frontend && npm run lint && npm test
+```
+
+GitHub Actions runs both suites and the Vite build on every pull request.
+
 ### API Endpoints
 
 #### Posts
@@ -100,6 +109,7 @@ Use the provided `.env.example` files as templates. Ensure you set the required 
 - `GET /api/posts/:slug` – post detail
 - `DELETE /api/posts/:id` – delete (owner/admin)
 - `PATCH /api/posts/feature` – toggle "featured" (admin)
+- `GET /api/posts/upload-auth` – ImageKit upload signature (auth)
 
 #### Comments
 
@@ -111,6 +121,14 @@ Use the provided `.env.example` files as templates. Ensure you set the required 
 
 - `GET /api/users/saved` – list saved post IDs (auth)
 - `PATCH /api/users/save` – toggle save (auth)
+
+#### Large file upload (all require auth)
+
+- `POST /api/upload/check` – check whether the file already exists
+- `POST /api/upload/init` – start an upload session
+- `GET /api/upload/:id/status` – list uploaded chunks
+- `POST /api/upload/:id/chunk?index=0&hash=...` – upload one chunk
+- `POST /api/upload/:id/complete` – merge and verify
 
 #### Webhooks (Clerk)
 
@@ -127,7 +145,9 @@ galileo-blog/
 │
 ├── backend/                        # Node.js/Express API server
 │   ├── package.json
-│   ├── index.js                    # Express app entry point
+│   ├── index.js                    # Entry point (connects DB, starts server)
+│   ├── app.js                      # Express app (middleware and routes)
+│   ├── test/                       # Backend tests
 │   ├── .env.development            # Development environment
 │   ├── .env.production             # Production environment
 │   ├── controllers/                # Business logic
@@ -167,7 +187,7 @@ galileo-blog/
   - invalidation on settle for eventual consistency
 - **Advanced HTTP Client** with custom axios wrapper (`/src/api/http.js`):
   - **Request deduplication** with configurable policies (first/last wins)
-  - **Automatic retry logic** for network errors and 5xx responses (exponential backoff)
+  - **Automatic retry logic** (GET only) for network errors and 5xx responses (exponential backoff)
   - **Token refresh handling** for 401 errors with seamless retry
   - **Smart query parameter serialization** using qs library
   - **FormData detection** with automatic content-type handling
