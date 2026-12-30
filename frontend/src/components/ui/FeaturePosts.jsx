@@ -57,7 +57,7 @@ const FeaturePosts = () => {
           </div>
           {/* title */}
           <Link
-            to={`/posts/${posts[0].slug}`}
+            to={`/posts/${encodeURIComponent(posts[0].slug)}`}
             className=" text-xl lg:text-3xl font-semibold lg:font-bold"
           >
             {posts[0].title || "Untitled Post"}
@@ -98,7 +98,7 @@ const FeaturePosts = () => {
               </div>
               {/* title */}
               <Link
-                to={`/posts/${posts[1].slug}`}
+                to={`/posts/${encodeURIComponent(posts[1].slug)}`}
                 className=" text-base sm:text-lg md:text-2xl lg:text-xl xl:text-2xl font-medium"
               >
                 {posts[1].title || "Untitled Post"}
@@ -136,7 +136,7 @@ const FeaturePosts = () => {
               </div>
               {/* title */}
               <Link
-                to={`/posts/${posts[2].slug}`}
+                to={`/posts/${encodeURIComponent(posts[2].slug)}`}
                 className=" text-base sm:text-lg md:text-2xl lg:text-xl xl:text-2xl font-medium"
               >
                 {posts[2].title || "Untitled Post"}
@@ -174,7 +174,7 @@ const FeaturePosts = () => {
               </div>
               {/* title */}
               <Link
-                to={`/posts/${posts[3].slug}`}
+                to={`/posts/${encodeURIComponent(posts[3].slug)}`}
                 className=" text-base sm:text-lg md:text-2xl lg:text-xl xl:text-2xl font-medium"
               >
                 {posts[3].title || "Untitled Post"}

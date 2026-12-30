@@ -5,6 +5,7 @@ import * as crypto from "node:crypto";
 import * as fsp from "node:fs/promises";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
+import DeletedUser from "../models/deletedUser.model.js";
 import Comment from "../models/comment.model.js";
 import Post from "../models/post.model.js";
 import User from "../models/user.model.js";
@@ -38,7 +39,7 @@ let mongo;
 export const startDB = async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
-  await Promise.all([User.init(), Post.init(), Comment.init()]);
+  await Promise.all([User.init(), Post.init(), Comment.init(), DeletedUser.init()]);
 };
 
 export const stopDB = async () => {
@@ -51,7 +52,9 @@ export const removeStorage = () =>
   fsp.rm(storageDir, { recursive: true, force: true });
 
 export const clearDB = () =>
-  Promise.all([User.deleteMany(), Post.deleteMany(), Comment.deleteMany()]);
+  Promise.all(
+    [User, Post, Comment, DeletedUser].map((model) => model.deleteMany())
+  );
 
 export const createUser = (name) =>
   User.create({

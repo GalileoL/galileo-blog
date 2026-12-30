@@ -12,19 +12,16 @@ export const DATA_DIR = path.resolve(
 export const TMP_DIR = path.join(DATA_DIR, "tmp");
 export const FILES_DIR = path.join(DATA_DIR, "files");
 
-// a merge in progress, not counted in the quota (its parts already are)
-export const MERGE_SUFFIX = ".merge";
-
 export const ensureDir = (p) => fsp.mkdir(p, { recursive: true });
 
 export const sanitizeFileName = (name) => {
-  let safe = path.basename(name).replace(/[\\/\x00-\x1f]/g, "_");
-  // file systems allow 255 bytes, leave room for the hash prefix. Cut the
-  // start by code point, so the extension stays
-  while (Buffer.byteLength(safe) > 180) {
-    safe = [...safe].slice(1).join("");
-  }
-  return safe;
+  const safe = path.basename(name).replace(/[\\/\x00-\x1f]/g, "_");
+  // file systems allow 255 bytes, leave room for the hash prefix.
+  // Keep the end, so the extension stays
+  const bytes = Buffer.from(safe);
+  let start = Math.max(0, bytes.length - 180);
+  while ((bytes[start] & 0xc0) === 0x80) start++; // not inside a character
+  return bytes.toString("utf8", start);
 };
 
 export const getUserDirs = (userId) => {
@@ -61,7 +58,7 @@ export const dirSize = async (dir) => {
     const p = path.join(dir, element.name);
     if (element.isDirectory()) {
       total += await dirSize(p);
-    } else if (!element.name.endsWith(MERGE_SUFFIX)) {
+    } else {
       try {
         const stats = await fsp.stat(p);
         total += stats.size;

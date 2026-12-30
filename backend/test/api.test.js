@@ -88,6 +88,18 @@ describe("app", () => {
     ]);
   });
 
+  test("a session cookie alone is not enough", async () => {
+    const token = ALICE.replace("Bearer ", "");
+    const now = Math.floor(Date.now() / 1000);
+    const res = await request(app)
+      .post("/api/posts")
+      .set("Cookie", `__session=${token}; __client_uat=${now - 60}; __clerk_db_jwt=dev`)
+      .type("form")
+      .send({ title: "Forged", content: "<p>x</p>" });
+    assert.equal(res.status, 401);
+    assert.equal(await Post.countDocuments(), 0);
+  });
+
   test("CORS allows only the configured origins", async () => {
     for (const origin of [CLIENT_URL, "https://blog.example.com"]) {
       const res = await request(app)
@@ -211,6 +223,23 @@ describe("posts", () => {
     ]);
   });
 
+  test("temp tags of media in the content are removed", async () => {
+    const base = "https://ik.imagekit.io/blog";
+    await createPost({
+      content:
+        `<img src="${base}/a%20b.png"><img src="https://other.example/x.png">` +
+        `<iframe class="ql-video" src="${base}/v/c.mp4?x=1&amp;y=2"></iframe>`,
+    });
+    await waitFor(() => imagekit.listFiles.mock.callCount() === 2);
+    assert.deepEqual(
+      imagekit.listFiles.mock.calls.map(({ arguments: [q] }) => [q.path, q.name]),
+      [
+        ["/", "a b.png"],
+        ["/v", "c.mp4"],
+      ]
+    );
+  });
+
   test("an ImageKit failure does not fail the post", async () => {
     const log = mock.method(console, "error", () => {});
     imagekit.listFiles.mock.mockImplementation(async () => {
@@ -296,6 +325,9 @@ describe("posts", () => {
     const res = await feature(ADMIN, { postId });
     assert.equal(res.body.post.isFeatured, true);
     assert.ok(res.body.message);
+
+    await Promise.all([1, 2, 3].map(() => feature(ADMIN, { postId })));
+    assert.equal((await Post.findById(postId)).isFeatured, false);
   });
 
   test("save toggles", async () => {
@@ -310,6 +342,14 @@ describe("posts", () => {
     assert.equal((await save("bad")).status, 400);
     assert.equal((await save(MISSING_ID)).status, 404);
     assert.equal((await api("patch", "/api/users/save", BOB)).status, 400);
+    assert.equal((await save({ _bsontype: "ObjectId" })).status, 400);
+
+    await Promise.all([1, 2, 3, 4].map(() => save(postId)));
+    assert.deepEqual(await saved(), []);
+    await save(postId);
+    await Post.deleteOne({ _id: postId });
+    assert.equal((await save(postId)).body, "Post unsaved successfully");
+    assert.deepEqual(await saved(), []);
   });
 });
 
@@ -337,6 +377,18 @@ describe("comments", () => {
     assert.equal((await comment({ desc: "x" }, MISSING_ID)).status, 404);
     assert.equal((await comment({ desc: "x" }, "bad")).status, 400);
     assert.equal((await api("get", "/api/comments/bad")).status, 400);
+  });
+
+  test("a comment does not outlive a post deleted meanwhile", async () => {
+    const post = (await createPost()).body;
+    const create = Comment.create.bind(Comment);
+    mock.method(Comment, "create", async (fields) => {
+      await api("delete", `/api/posts/${post._id}`, ALICE);
+      return create(fields);
+    });
+    const url = `/api/comments/${post._id}`;
+    assert.equal((await api("post", url, BOB, { desc: "late" })).status, 404);
+    assert.equal(await Comment.countDocuments(), 0);
   });
 
   test("only the owner or an admin deletes", async () => {

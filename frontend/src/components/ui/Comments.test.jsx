@@ -16,8 +16,8 @@ vi.mock("react-toastify", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-const ada = { username: "ada", publicMetadata: {} };
-const comment = (_id, desc, user = { username: "ada" }) => ({
+const ada = { id: "u1", username: null, publicMetadata: {} };
+const comment = (_id, desc, user = { username: "ada", clerkUserId: "u1" }) => ({
   _id,
   desc,
   user,

@@ -2,6 +2,7 @@ import * as fsp from "node:fs/promises";
 import path from "node:path";
 import { TMP_DIR, ensureDir } from "./storage.js";
 import { TMP_EXPIRE_MS } from "./config.js";
+import { isLocked, withLock } from "./locks.js";
 
 // last activity of an upload session
 const lastActive = async (uploadPath) => {
@@ -30,9 +31,12 @@ export const sweepTmp = async () => {
 
       for (const uploadId of uploads) {
         const uploadPath = path.join(userTmp, uploadId);
+        if (isLocked(uploadPath)) continue; // being merged
         try {
           if (now - (await lastActive(uploadPath)) > TMP_EXPIRE_MS) {
-            await fsp.rm(uploadPath, { recursive: true, force: true });
+            await withLock(uploadPath, () =>
+              fsp.rm(uploadPath, { recursive: true, force: true })
+            );
           }
         } catch (error) {
           console.error("Error sweeping upload:", uploadPath, error);

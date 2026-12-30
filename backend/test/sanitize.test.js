@@ -52,3 +52,19 @@ test("isEmptyHTML needs text or media", () => {
   assert.equal(isEmptyHTML("<p>a</p>"), false);
   assert.equal(isEmptyHTML(`<img src="/a.png">`), false);
 });
+
+test("a post can't style or imitate the page", () => {
+  assert.equal(
+    sanitizeHTML(
+      `<p>a</p><style>body{display:none}</style><form><input><button>b</button></form>`
+    ),
+    "<p>a</p>b"
+  );
+  assert.equal(
+    sanitizeHTML(
+      `<p id="root" class="fixed inset-0 ql-align-center" style="position:fixed;color:red">a</p>`
+    ),
+    `<p class="ql-align-center" style="color: red;">a</p>`
+  );
+  assert.equal(sanitizeHTML(`<p class="fixed" style="top:0">a</p>`), "<p>a</p>");
+});

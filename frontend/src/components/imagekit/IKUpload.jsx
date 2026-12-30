@@ -8,6 +8,7 @@ const IKUpload = ({
   type = "image",
   setProgress,
   setData,
+  onPendingChange, // called with true when an upload starts, false when it ends
   className,
   accept,
 }) => {
@@ -41,6 +42,7 @@ const IKUpload = ({
     if (!files || files.length === 0) return;
 
     setBusy(true);
+    onPendingChange?.(true);
     try {
       const res = await handleSingleFileUpload(files[0]);
       setProgress(100);
@@ -51,6 +53,7 @@ const IKUpload = ({
       toast.error(`Upload failed: ${err?.message || "Unknown error"}`);
     } finally {
       setBusy(false);
+      onPendingChange?.(false);
     }
   };
 

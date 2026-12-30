@@ -21,6 +21,11 @@ const userSchema = new Schema(
     img: {
       type: String,
     },
+    // time of the last applied Clerk event, older ones are ignored
+    clerkUpdatedAt: {
+      type: Number,
+      select: false,
+    },
     savedPosts: {
       type: [String],
       default: [],

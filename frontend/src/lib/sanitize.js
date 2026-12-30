@@ -20,6 +20,28 @@ export function isAllowedVideoSrc(
   }
 }
 
+// What the editor produces; keep in sync with backend/lib/sanitize.js
+const SAFE_STYLES = ["color", "background-color", "text-align"];
+const SAFE_CLASS =
+  /^(w-full|ql-(align|indent|size|font|direction|video|code-block|syntax|formula|ui)[\w-]*)$/;
+
+// a post must not restyle or cover the page around it
+function limitStyling(node) {
+  const style = SAFE_STYLES.map((name) => [
+    name,
+    node.style.getPropertyValue(name),
+  ])
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(" ");
+  if (style) node.setAttribute("style", style);
+  else node.removeAttribute("style");
+
+  const classes = [...node.classList].filter((c) => SAFE_CLASS.test(c));
+  if (classes.length) node.setAttribute("class", classes.join(" "));
+  else node.removeAttribute("class");
+}
+
 // Sanitize post HTML, keeping iframes only for videos hosted on ImageKit.
 // Filtering runs on the returned fragment, so no global DOMPurify hooks are needed.
 export function sanitizeHtml(html) {
@@ -27,8 +49,22 @@ export function sanitizeHtml(html) {
     USE_PROFILES: { html: true },
     ADD_TAGS: ["iframe"],
     ADD_ATTR: ["allowfullscreen", "frameborder"],
+    FORBID_TAGS: [
+      "style",
+      "form",
+      "input",
+      "button",
+      "textarea",
+      "select",
+      "option",
+      "fieldset",
+      "dialog",
+    ],
+    FORBID_ATTR: ["id"],
     RETURN_DOM_FRAGMENT: true,
   });
+
+  fragment.querySelectorAll("[style], [class]").forEach(limitStyling);
 
   fragment.querySelectorAll("iframe").forEach((frame) => {
     const src = frame.getAttribute("src");

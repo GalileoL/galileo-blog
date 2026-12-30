@@ -20,6 +20,9 @@ const WritePage = () => {
   const [value, setValue] = useState("");
   const [cover, setCover] = useState("");
   const [progress, setProgress] = useState(0);
+  // counted, not derived from the progress: that is 0 or 100 while waiting
+  const [uploads, setUploads] = useState(0);
+  const trackUpload = (pending) => setUploads((n) => n + (pending ? 1 : -1));
 
   // insert uploaded image and video into the react-quill editor
   const insertImage = (file) =>
@@ -43,6 +46,8 @@ const WritePage = () => {
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["posts"] });
       queryClient.invalidateQueries({ queryKey: ["featuredPosts"] });
+      // a deleted post may have used the same slug
+      queryClient.removeQueries({ queryKey: ["post", res.slug] });
       toast.success("Post created successfully!");
       navigate(`/posts/${res.slug}`);
     },
@@ -60,6 +65,10 @@ const WritePage = () => {
   const handleSubmit = (e) => {
     // Prevent the default form submission, keep SPA handling
     e.preventDefault();
+    if (uploads > 0) {
+      toast.error("Please wait for the upload to finish");
+      return;
+    }
     const formData = new FormData(e.target);
 
     // XSS protection: sanitize the content
@@ -91,13 +100,18 @@ const WritePage = () => {
     mutation.mutate(data);
   };
 
-  const editorDisabled = mutation.isPending || (0 < progress && progress < 100);
+  const editorDisabled = mutation.isPending || uploads > 0;
 
   return (
     <div className="flex flex-col gap-6 md:h-[calc(100vh-80px)]">
       <h1 className="text-cl font-light">Create a new post</h1>
       <form onSubmit={handleSubmit} className="flex flex-col gap-6 flex-1 mb-6">
-        <IKUpload type="image" setProgress={setProgress} setData={setCover}>
+        <IKUpload
+              type="image"
+              setProgress={setProgress}
+              setData={setCover}
+              onPendingChange={trackUpload}
+            >
           <button
             type="button"
             className=" bg-white w-max p-2 shadow-md rounded-xl text-sm text-gray-500"
@@ -171,10 +185,20 @@ const WritePage = () => {
         ></textarea>
         <div className="flex flex-1">
           <div className="flex flex-col gap-2 mr-2">
-            <IKUpload type="image" setProgress={setProgress} setData={insertImage}>
+            <IKUpload
+              type="image"
+              setProgress={setProgress}
+              setData={insertImage}
+              onPendingChange={trackUpload}
+            >
               <span> 🌉</span>
             </IKUpload>
-            <IKUpload type="video" setProgress={setProgress} setData={insertVideo}>
+            <IKUpload
+              type="video"
+              setProgress={setProgress}
+              setData={insertVideo}
+              onPendingChange={trackUpload}
+            >
               <span> 🎥</span>
             </IKUpload>
           </div>
@@ -196,7 +220,7 @@ const WritePage = () => {
           </Suspense>
         </div>
         <button
-          disabled={mutation.isPending || (0 < progress && progress < 100)}
+          disabled={editorDisabled}
           className="bg-blue-800 disabled:bg-blue-300 disabled:cursor-not-allowed text-white  rounded-xl font-medium mt-4 p-2 w-36 cursor-pointer"
         >
           {mutation.isPending ? "Loading..." : "send"}

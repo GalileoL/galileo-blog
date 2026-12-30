@@ -1,7 +1,8 @@
 import { Webhook } from "svix";
+import DeletedUser from "../models/deletedUser.model.js";
 import User from "../models/user.model.js";
 
-// create or update the user, so repeated events are harmless
+// Clerk may repeat events or deliver them out of order
 const upsertUser = async (data) => {
   const emails = data.email_addresses || [];
   const primaryEmail =
@@ -9,20 +10,48 @@ const upsertUser = async (data) => {
   // username and email are required and unique, but optional in Clerk:
   // fall back to the Clerk id
   const email = primaryEmail?.email_address || data.id;
+  const clerkUserId = data.id;
+  const clerkUpdatedAt = data.updated_at ?? 0;
 
-  const update = () =>
+  const profile = { email, img: data.image_url, clerkUpdatedAt };
+  // without a username keep the stored one: it is public, the email is not
+  if (data.username) profile.username = data.username;
+
+  const updateIfNewer = () =>
     User.updateOne(
-      { clerkUserId: data.id },
-      { $set: { username: data.username || email, email, img: data.image_url } },
-      { upsert: true }
+      {
+        clerkUserId,
+        $or: [
+          { clerkUpdatedAt: { $lte: clerkUpdatedAt } },
+          { clerkUpdatedAt: null },
+        ],
+      },
+      { $set: profile }
     );
 
-  try {
-    await update();
-  } catch (error) {
-    if (error.code !== 11000) throw error;
-    // two events inserted the same user at once, now it can be updated
-    await update();
+  const { matchedCount } = await updateIfNewer();
+  if (matchedCount === 0) {
+    // unknown user, or a newer event was already applied
+    try {
+      await User.updateOne(
+        { clerkUserId },
+        { $setOnInsert: { username: email, ...profile } },
+        { upsert: true }
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+    }
+    // another event may have inserted the user first. If the insert failed
+    // for a taken username or email, report it so Clerk tries again
+    await updateIfNewer();
+    if (!(await User.exists({ clerkUserId }))) {
+      throw new Error("User could not be stored");
+    }
+  }
+
+  // checked last, so a deletion at the same time wins too
+  if (await DeletedUser.exists({ clerkUserId })) {
+    await User.deleteOne({ clerkUserId });
   }
 };
 
@@ -47,6 +76,11 @@ export const clerkWebhook = async (req, res) => {
   if (type === "user.created" || type === "user.updated") {
     await upsertUser(data);
   } else if (type === "user.deleted" && data.id) {
+    await DeletedUser.updateOne(
+      { clerkUserId: data.id },
+      { $set: { deletedAt: new Date() } },
+      { upsert: true }
+    );
     // posts and comments are kept, their populated user becomes null
     await User.deleteOne({ clerkUserId: data.id });
   }

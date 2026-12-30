@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { upload } from "@imagekit/react";
 import WritePage from "./WritePage.jsx";
 import { callsTo, mockNetwork, renderWithProviders } from "../test/utils.jsx";
 
@@ -15,6 +16,8 @@ vi.mock("react-quill-new", () => ({
     />
   ),
 }));
+
+vi.mock("@imagekit/react", () => ({ upload: vi.fn() }));
 
 async function fillAndSend() {
   const type = (label, value) =>
@@ -81,5 +84,32 @@ describe("WritePage", () => {
     await waitFor(() =>
       expect(callsTo(adapter, "post", "/posts")).toHaveLength(1)
     );
+  });
+
+  it("waits for an upload that has reached 100% but not finished", async () => {
+    let finish;
+    upload.mockImplementation(({ onProgress }) => {
+      onProgress({ loaded: 1, total: 1 });
+      return new Promise((r) => (finish = r));
+    });
+    const adapter = mockNetwork((c) =>
+      c.method === "get" ? [200, {}] : [200, { slug: "hello" }]
+    );
+    const { container } = setup();
+    fireEvent.change(container.querySelector("input[type=file]"), {
+      target: { files: [new File(["a"], "a.png", { type: "image/png" })] },
+    });
+    const send = () => screen.getByRole("button", { name: "send" });
+    expect(send().disabled).toBe(true); // while fetching the credentials
+
+    await screen.findByText("progress: 100%");
+    expect(send().disabled).toBe(true);
+    finish({ url: "https://ik.imagekit.io/x/a.png", filePath: "/a.png" });
+    await waitFor(() => expect(send().disabled).toBe(false));
+
+    await fillAndSend();
+    expect(await screen.findByText("post page")).toBeTruthy();
+    const [sent] = callsTo(adapter, "post", "/posts");
+    expect(JSON.parse(sent.data).img).toBe("/a.png");
   });
 });

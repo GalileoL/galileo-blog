@@ -31,6 +31,14 @@ describe("sanitizeHtml", () => {
     expect(html).toBe("<p>hi</p>");
   });
 
+  it("removes page-wide styling and form controls", () => {
+    expect(
+      sanitizeHtml(
+        '<p>a</p><style>body{display:none}</style><form><input></form><p id="root" class="fixed ql-align-center" style="position:fixed;color:red">b</p>'
+      )
+    ).toBe('<p>a</p><p class="ql-align-center" style="color: red;">b</p>');
+  });
+
   it("does not change the default DOMPurify behaviour", () => {
     sanitizeHtml(frame("https://ik.imagekit.io/x/v.mp4"));
     expect(

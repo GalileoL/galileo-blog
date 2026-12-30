@@ -85,6 +85,16 @@ function clearDedupe(config) {
   }
 }
 
+// Clerk user id in an "Authorization: Bearer <jwt>" value, or null
+const tokenUser = (value) => {
+  try {
+    const payload = String(value).split(".")[1];
+    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))).sub;
+  } catch {
+    return null;
+  }
+};
+
 // request interception, async interception, return promise
 http.interceptors.request.use(async (cfg) => {
   if (cfg._withAuth === undefined) {
@@ -138,7 +148,9 @@ http.interceptors.response.use(
     if (status === 401 && !cfg._retriedOnce && cfg._withAuth) {
       cfg._retriedOnce = true;
       const fresh = await getAuthToken({ force: true });
-      if (fresh) {
+      // signed in as someone else meanwhile: never resend under their name
+      const sentAs = tokenUser(cfg.headers?.Authorization);
+      if (fresh && (!sentAs || sentAs === tokenUser(fresh))) {
         cfg._freshToken = fresh;
         cfg._isRetry = true;
         return http(cfg);

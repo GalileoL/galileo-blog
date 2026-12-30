@@ -13,7 +13,7 @@ const Comment = ({ postId, comment, pending = false }) => {
   const canDelete =
     !pending &&
     !!user &&
-    (role === "admin" || (!!author && author.username === user.username));
+    (role === "admin" || author?.clerkUserId === user.id);
 
   const mutation = useMutation({
     mutationFn: () => CommentsAPI.deleteCommentByCommentId(comment._id),

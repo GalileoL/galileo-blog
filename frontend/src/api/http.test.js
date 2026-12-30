@@ -13,7 +13,7 @@ function hangingNetwork() {
     (config) =>
       new Promise((resolve, reject) => {
         config.signal?.addEventListener("abort", () =>
-          reject(new CanceledError("aborted", "ERR", config))
+          reject(new CanceledError("aborted", config))
         );
         pending.push(() =>
           resolve({ status: 200, data: "ok", headers: {}, config })
@@ -56,6 +56,18 @@ describe("auth", () => {
     await expect(http.post("/a", {}, { _withAuth: true })).resolves.toBe("ok");
     expect(adapter).toHaveBeenCalledTimes(2);
     expect(getToken).toHaveBeenCalledWith({ skipCache: true });
+  });
+
+  it("does not resend a request as another user", async () => {
+    const jwt = (sub) => `h.${btoa(JSON.stringify({ sub }))}.s`;
+    setAuthTokenProvider(async ({ skipCache }) =>
+      jwt(skipCache ? "user_b" : "user_a")
+    );
+    const adapter = mockNetwork(() => [401, {}]);
+    await expect(
+      http.post("/a", {}, { _withAuth: true })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(adapter).toHaveBeenCalledTimes(1);
   });
 
   it("does not loop when the fresh token is rejected too", async () => {

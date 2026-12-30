@@ -89,7 +89,7 @@ Create environment files in both `backend` and `frontend` directories:
 
 Use the provided `.env.example` files as templates. Ensure you set the required variables like MongoDB URI, Clerk keys, and ImageKit credentials.
 
-**Important:** Remember to configure the Clerk webhook endpoint in your Clerk dashboard (`/api/webhooks/clerk`) to ensure the authentication system works properly with user creation and updates.
+**Important:** Remember to configure the Clerk webhook endpoint in your Clerk dashboard (`/api/webhooks/clerk`) and subscribe it to `user.created`, `user.updated` and `user.deleted`, so users stay in sync.
 
 ### Tests
 
@@ -125,10 +125,12 @@ GitHub Actions runs both suites and the Vite build on every pull request.
 #### Large file upload (all require auth)
 
 - `POST /api/upload/check` – check whether the file already exists
-- `POST /api/upload/init` – start an upload session
+- `POST /api/upload/init` – start an upload session, or resume an unfinished one of the same file
 - `GET /api/upload/:id/status` – list uploaded chunks
 - `POST /api/upload/:id/chunk?index=0&hash=...` – upload one chunk
 - `POST /api/upload/:id/complete` – merge and verify
+
+Files are stored in `backend/storage` (set `STORAGE_DIR` to change it). Older versions used `storage/` in the repository root: move existing files or point `STORAGE_DIR` there. Locks, quotas and concurrency limits live in memory, so run a single backend process per storage directory.
 
 #### Webhooks (Clerk)
 

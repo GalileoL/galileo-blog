@@ -24,15 +24,15 @@ export const callsTo = (adapter, method, url) =>
     .map(([config]) => config)
     .filter((c) => c.method === method && c.url === url);
 
-export function renderWithProviders(ui, { extraRoutes = [] } = {}) {
+export function renderWithProviders(ui, { path = "/", search = "", extraRoutes = [] } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: 0 } },
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path + search]}>
         <Routes>
-          <Route path="/" element={ui} />
+          <Route path={path} element={ui} />
           {extraRoutes.map(([path, element]) => (
             <Route key={path} path={path} element={element} />
           ))}

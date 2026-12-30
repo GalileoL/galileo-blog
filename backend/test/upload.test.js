@@ -10,8 +10,16 @@ import { bearer, removeStorage, waitFor } from "./helpers.js";
 import app from "../app.js";
 import { getUserSemaphore, globalSemaphore } from "../lib/concurrency.js";
 import { sweepTmp } from "../lib/cleanup.js";
+import { USER_QUOTA_BYTES } from "../lib/config.js";
+import { withLock } from "../lib/locks.js";
 import { Semaphore } from "../lib/semaphore.js";
-import { DATA_DIR, FILES_DIR, TMP_DIR } from "../lib/storage.js";
+import {
+  DATA_DIR,
+  FILES_DIR,
+  TMP_DIR,
+  dirSize,
+  sanitizeFileName,
+} from "../lib/storage.js";
 
 const ALICE = bearer("user_alice");
 const BOB = bearer("user_bob");
@@ -264,17 +272,79 @@ describe("upload", () => {
     assert.equal((await check).body.exists, false);
   });
 
-  test("a merge lock blocks, unless it was left by a crash", async () => {
+  test("an upload being merged is locked and not swept", async () => {
     const data = Buffer.from("locked file");
     const id = await init(data);
     await sendChunk(id, 0, data);
-    const lock = path.join(sessionDir(id), ".merge.lock");
-    await fsp.writeFile(lock, "");
-    assert.equal((await post(`/${id}/complete`, ALICE)).status, 409);
+    const metaPath = path.join(sessionDir(id), "meta.json");
+    const meta = JSON.parse(await fsp.readFile(metaPath, "utf8"));
+    await fsp.writeFile(metaPath, JSON.stringify({ ...meta, ts: 1 }));
 
-    const old = new Date(Date.now() - 60 * 1000);
-    await fsp.utimes(lock, old, old);
+    await withLock(sessionDir(id), async () => {
+      assert.equal((await post(`/${id}/complete`, ALICE)).status, 409);
+      await sweepTmp();
+    });
     assert.equal((await post(`/${id}/complete`, ALICE)).status, 200);
+  });
+
+  test("simultaneous completes publish the file once", async () => {
+    const data = Buffer.from("complete me twice");
+    const id = await init(data);
+    await sendChunk(id, 0, data);
+    const all = await Promise.all(
+      [1, 2, 3].map(() => post(`/${id}/complete`, ALICE))
+    );
+    assert.equal(all.filter((res) => res.status === 200).length, 1);
+    assert.ok(all.every((res) => [200, 404, 409].includes(res.status)));
+  });
+
+  test("an interrupted upload is resumed, a corrupt one is not", async () => {
+    const data = Buffer.from("resume me");
+    const id = await init(data);
+    assert.equal(await init(data), id);
+    assert.notEqual(await init(data, { filename: "b.txt" }), id);
+
+    await fsp.writeFile(path.join(sessionDir(id), "0.part"), "corrupted");
+    const done = await post(`/${id}/complete`, ALICE);
+    assert.equal(done.body.error, "final file invalid");
+    assert.notEqual(await init(data), id);
+  });
+
+  test("the first accepted part is never replaced", async () => {
+    const data = Buffer.from("AAAA");
+    const id = await init(data);
+    const slow = openChunk(id, 0);
+    const response = new Promise((resolve) => slow.once("response", resolve));
+    slow.write("BB");
+    await waitFor(async () => (await tmpFiles(id)).length === 1);
+    assert.equal((await sendChunk(id, 0, data)).body.ok, true);
+    slow.end("BB");
+    (await response).resume();
+    const part = await fsp.readFile(path.join(sessionDir(id), "0.part"), "utf8");
+    assert.equal(part, "AAAA");
+    assert.deepEqual(await tmpFiles(id), []);
+  });
+
+  test("parallel uploads can't reserve more than the quota", async () => {
+    const auth = bearer("user_quota");
+    const size = 2 * 2 ** 30;
+    const all = await Promise.all(
+      ["a", "b", "c", "d"].map((name) =>
+        post("/init", auth, { filename: name, size, overallHash: sha256(name) })
+      )
+    );
+    const accepted = all.filter((res) => res.status === 200).length;
+    assert.equal(accepted, Math.floor(USER_QUOTA_BYTES / size));
+    assert.ok(all.every((res) => [200, 403].includes(res.status)));
+  });
+
+  test("published files count whatever their extension", async () => {
+    const auth = bearer("user_merge");
+    const data = Buffer.from("counted");
+    const id = await init(data, { auth, filename: "x.merge" });
+    await sendChunk(id, 0, data, { auth });
+    assert.equal((await post(`/${id}/complete`, auth)).status, 200);
+    assert.equal(await dirSize(path.join(FILES_DIR, "user_merge")), data.length);
   });
 
   test("the sweep removes only expired sessions", async () => {
@@ -313,22 +383,32 @@ test("served files can't run as script", async () => {
   }
 });
 
-test("semaphore never runs more than max at once", async () => {
-  const semaphore = new Semaphore(2);
+test("a huge file name is shortened quickly and between characters", () => {
+  const start = performance.now();
+  const name = sanitizeFileName("长".repeat(330_000) + ".txt");
+  assert.ok(performance.now() - start < 500);
+  assert.ok(Buffer.byteLength(name) <= 180);
+  assert.match(name, /^长+\.txt$/);
+});
+
+test("a released semaphore slot goes to the waiter", async () => {
+  const semaphore = new Semaphore(1);
   let running = 0;
   let peak = 0;
-  const work = async () => {
-    peak = Math.max(peak, ++running);
-    await new Promise((resolve) => setImmediate(resolve));
-    running--;
-  };
-  await Promise.all(
-    Array.from({ length: 20 }, async () => {
-      // spread the arrivals, so some come exactly at a release
-      await new Promise((resolve) => setImmediate(resolve));
-      await semaphore.run(work);
-    })
-  );
-  assert.equal(peak, 2);
+  const enter = () => (peak = Math.max(peak, ++running));
+  await semaphore.acquire();
+  enter();
+  const waiter = semaphore.acquire().then(enter);
+  // release, and try to take the slot before the waiter has resumed
+  running--;
+  semaphore.release();
+  const late = semaphore.acquire().then(enter);
+  await waiter;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peak, 1);
+  running--;
+  semaphore.release();
+  await late;
+  semaphore.release();
   assert.equal(semaphore.count, 0);
 });

@@ -7,18 +7,18 @@ import { pipeline } from "node:stream/promises";
 import {
   DEFAULT_CHUNK_SIZE,
   MAX_UPLOAD_SIZE,
+  TMP_EXPIRE_MS,
   USER_QUOTA_BYTES,
 } from "../lib/config.js";
 import {
-  MERGE_SUFFIX,
   ensureDir,
   sanitizeFileName,
   getUserDirs,
   writeJsonAtomic,
   dirSize,
 } from "../lib/storage.js";
-import { getUserSemaphore, globalSemaphore } from "../lib/concurrency.js";
-import { withFilelock } from "../lib/locks.js";
+import { runLimited, runQuotaCheck } from "../lib/concurrency.js";
+import { withLock } from "../lib/locks.js";
 import { makeSha256 } from "../lib/hash.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -55,11 +55,21 @@ const checkFileInfo = ({ filename, size, overallHash }) => {
 const fileUrl = (userId, finalName) =>
   `/files/${userId}/${encodeURIComponent(finalName)}`;
 
-const usedBytes = async ({ userTmp, userFiles }) =>
-  (await dirSize(userTmp)) + (await dirSize(userFiles));
-
 const readMeta = async (dir) =>
   JSON.parse(await fsp.readFile(path.join(dir, "meta.json"), "utf8"));
+
+// unfinished uploads of a user: [{ id, dir, meta }]
+const listSessions = async (userTmp) => {
+  const ids = await fsp.readdir(userTmp).catch(() => []);
+  const sessions = await Promise.all(
+    ids.map(async (id) => {
+      const dir = path.join(userTmp, id);
+      const meta = await readMeta(dir).catch(() => null);
+      return { id, dir, meta };
+    })
+  );
+  return sessions.filter(({ meta }) => meta);
+};
 
 const listParts = async (dir) =>
   (await fsp.readdir(dir))
@@ -117,9 +127,41 @@ export const initUpload = async (req, res) => {
     });
   }
 
-  // if current usage and new file size exceeds quota, return error
-  const dirs = getUserDirs(userId);
-  const used = await usedBytes(dirs);
+  await runQuotaCheck(userId, () =>
+    openSession(res, userId, { filename, size, mime, overallHash })
+  );
+};
+
+const openSession = async (res, userId, { filename, size, mime, overallHash }) => {
+  const { userTmp, userFiles } = getUserDirs(userId);
+  const safeName = sanitizeFileName(filename);
+  const sessions = await listSessions(userTmp);
+
+  // continue an interrupted upload of the same file
+  const previous = sessions.find(
+    ({ meta }) =>
+      meta.overallHash === overallHash &&
+      meta.size === size &&
+      meta.safeName === safeName &&
+      Date.now() - meta.ts < TMP_EXPIRE_MS
+  );
+  if (previous) {
+    const { id, dir, meta } = previous;
+    const resumed = await writeJsonAtomic(path.join(dir, "meta.json"), {
+      ...meta,
+      ts: Date.now(),
+    }).then(
+      () => true,
+      () => false // just finished or removed, start over
+    );
+    if (resumed) {
+      return res.json({ uploadId: id, chunkSize: meta.chunkSize });
+    }
+  }
+
+  // a session reserves its full size, so parallel uploads can't exceed the quota
+  const reserved = sessions.reduce((sum, { meta }) => sum + meta.size, 0);
+  const used = reserved + (await dirSize(userFiles));
   if (used + size > USER_QUOTA_BYTES) {
     return fail(res, 403, "User quota exceeded", {
       used,
@@ -129,13 +171,13 @@ export const initUpload = async (req, res) => {
 
   //   create upload session, uuid
   const uploadId = crypto.randomUUID();
-  const dir = path.join(dirs.userTmp, uploadId);
+  const dir = path.join(userTmp, uploadId);
   await ensureDir(dir);
 
   await writeJsonAtomic(path.join(dir, "meta.json"), {
     userId,
     filename,
-    safeName: sanitizeFileName(filename),
+    safeName,
     size,
     mime,
     chunkSize: DEFAULT_CHUNK_SIZE,
@@ -157,18 +199,14 @@ export const getStatus = async (req, res) => {
 
 // d: upload chunk (binary stream + concurrency control + size limit + idempotency)
 export const uploadChunk = async (req, res) => {
-  // user first: a user waiting for their own slots must not hold a global one
-  await getUserSemaphore(req.userId).run(() =>
-    globalSemaphore.run(() => receiveChunk(req, res))
-  );
+  await runLimited(req.userId, () => receiveChunk(req, res));
 };
 
 const receiveChunk = async (req, res) => {
   // the client may have left while waiting for a slot
   if (req.socket.destroyed) return;
 
-  const dirs = getUserDirs(req.userId);
-  const dir = path.join(dirs.userTmp, req.params.id);
+  const dir = path.join(getUserDirs(req.userId).userTmp, req.params.id);
   const expectedHash = String(req.query.hash || "").trim();
 
   let meta;
@@ -192,15 +230,6 @@ const receiveChunk = async (req, res) => {
   const expectedSize = partSize(meta, index);
   if (Number(req.headers["content-length"]) > expectedSize) {
     return fail(res, 413, "Chunk too large", { limit: expectedSize });
-  }
-
-  //    quota fallback (sessions opened in parallel can add up)
-  const used = await usedBytes(dirs);
-  if (used > USER_QUOTA_BYTES) {
-    return fail(res, 403, "User quota exceeded", {
-      used,
-      quota: USER_QUOTA_BYTES,
-    });
   }
 
   const hasher = makeSha256();
@@ -236,7 +265,12 @@ const receiveChunk = async (req, res) => {
     if (written !== expectedSize) {
       throw httpError(400, "Chunk size mismatch");
     }
-    await fsp.rename(tmpPath, partPath);
+    // check and rename in one step: the first accepted part is never replaced
+    if (fs.existsSync(partPath)) {
+      await fsp.rm(tmpPath, { force: true });
+      return res.json({ ok: true, dedup: true });
+    }
+    fs.renameSync(tmpPath, partPath);
     res.json({ ok: true, hash: digest });
   } catch (error) {
     await fsp.rm(tmpPath, { force: true });
@@ -253,30 +287,13 @@ const receiveChunk = async (req, res) => {
 
 // Complete merge (lock + all chunks present + double verification + cleanup)
 export const completeMerge = async (req, res) => {
-  const { userTmp, userFiles } = getUserDirs(req.userId);
+  const { userTmp } = getUserDirs(req.userId);
   const dir = path.join(userTmp, req.params.id);
-
-  let meta;
   try {
-    meta = await readMeta(dir);
-  } catch (error) {
-    return fail(res, 404, "Upload id not found");
-  }
-
-  try {
-    await ensureDir(userFiles);
-    const result = await withFilelock(path.join(dir, ".merge.lock"), () =>
-      mergeParts(dir, userFiles, meta)
+    // the lock also keeps the sweep away from this upload
+    await withLock(dir, () =>
+      runLimited(req.userId, () => finishUpload(req, res, dir))
     );
-    if (result.error) {
-      return fail(res, 400, result.error, result);
-    }
-
-    // the file is in place, leftovers are removed by the sweep if this fails
-    await fsp
-      .rm(dir, { recursive: true, force: true })
-      .catch((error) => console.error("Error removing upload:", error));
-    res.json(result);
   } catch (error) {
     if (error.status) {
       return fail(res, error.status, error.message);
@@ -284,6 +301,31 @@ export const completeMerge = async (req, res) => {
     console.error("Error merging upload:", error);
     fail(res, 500, "merge failed");
   }
+};
+
+const finishUpload = async (req, res, dir) => {
+  let meta;
+  try {
+    meta = await readMeta(dir);
+  } catch (error) {
+    return fail(res, 404, "Upload id not found");
+  }
+
+  const { userFiles } = getUserDirs(req.userId);
+  await ensureDir(userFiles);
+  const result = await mergeParts(dir, userFiles, meta);
+
+  // a finished upload is in place, and a corrupt one must not be resumed.
+  // Leftovers are removed by the sweep if this fails
+  if (!result.error || result.corrupt) {
+    await fsp
+      .rm(dir, { recursive: true, force: true })
+      .catch((error) => console.error("Error removing upload:", error));
+  }
+  if (result.error) {
+    return fail(res, 400, result.error, result);
+  }
+  res.json(result);
 };
 
 // returns the response body, with an "error" field if the upload is invalid
@@ -326,7 +368,7 @@ const mergeParts = async (dir, userFiles, meta) => {
   };
 
   // merge next to the parts, only a verified file is moved to userFiles
-  const mergePath = path.join(dir, `${crypto.randomUUID()}${MERGE_SUFFIX}`);
+  const mergePath = path.join(dir, `${crypto.randomUUID()}.merge`);
   try {
     await writeNewFile(mergePath, readParts);
     const totalHash = totalHasher.digest();
@@ -334,6 +376,7 @@ const mergeParts = async (dir, userFiles, meta) => {
     if (written !== size || totalHash !== overallHash) {
       return {
         error: "final file invalid",
+        corrupt: true,
         got: { size: written, hash: totalHash },
         expect: { size, hash: overallHash },
       };

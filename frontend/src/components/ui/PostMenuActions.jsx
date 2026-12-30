@@ -26,8 +26,7 @@ const PostMenuActions = ({ post }) => {
 
   const isSaved = savedPosts?.includes(post._id) || false;
   const isAdmin = user?.publicMetadata?.role === "admin";
-  const isAuthor =
-    !!user && !!post.user && post.user.username === user.username;
+  const isAuthor = !!user && post.user?.clerkUserId === user.id;
 
   useEffect(() => {
     if (error && isLoggedIn) {
@@ -46,6 +45,8 @@ const PostMenuActions = ({ post }) => {
       invalidatePostLists();
       toast.success("Post deleted successfully");
       navigate("/");
+      queryClient.removeQueries({ queryKey: ["post", post.slug] });
+      queryClient.removeQueries({ queryKey: ["comments", post._id] });
     },
     onError: (error) => {
       toast.error(error.message || "Failed to delete post");
@@ -64,7 +65,8 @@ const PostMenuActions = ({ post }) => {
           ? ids.filter((id) => id !== post._id)
           : [...ids, post._id];
       });
-      return { prev };
+      // the callbacks below may run after switching accounts
+      return { prev, key: savedPostsKey };
     },
     onSuccess: (message) => {
       toast.success(message);
@@ -72,13 +74,15 @@ const PostMenuActions = ({ post }) => {
     onError: (error, variables, context) => {
       // if unsuccessful, revert to previous state
       if (context?.prev) {
-        queryClient.setQueryData(savedPostsKey, context.prev);
+        queryClient.setQueryData(context.key, context.prev);
       }
       toast.error(error.message || "Failed to save post");
     },
-    onSettled: () => {
+    onSettled: (data, error, variables, context) => {
       // let cache invalidation
-      queryClient.invalidateQueries({ queryKey: savedPostsKey });
+      queryClient.invalidateQueries({
+        queryKey: context?.key ?? savedPostsKey,
+      });
     },
   });
 

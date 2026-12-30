@@ -20,7 +20,7 @@ const PostListItem = ({ post }) => {
       )}
       {/* details */}
       <div className="flex flex-col gap-4 xl:w-2/3">
-        <Link to={`/posts/${post.slug}`} className="text-4xl font-semibold">
+        <Link to={`/posts/${encodeURIComponent(post.slug)}`} className="text-4xl font-semibold">
           {post.title}
         </Link>
         <div className="flex items-center gap-2 text-gray-500 text-sm ">
@@ -43,7 +43,7 @@ const PostListItem = ({ post }) => {
         </div>
         <p>{post.desc}</p>
         <Link
-          to={`/posts/${post.slug}`}
+          to={`/posts/${encodeURIComponent(post.slug)}`}
           className="text-blue-800 underline text-sm"
         >
           Read more

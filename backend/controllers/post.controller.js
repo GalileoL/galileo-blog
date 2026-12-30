@@ -1,8 +1,8 @@
 import Comment from "../models/comment.model.js";
 import Post, { CATEGORIES } from "../models/post.model.js";
 import User from "../models/user.model.js";
-import { imagekit, removeTempTag } from "../lib/imagekit.js";
-import { sanitizeHTML, isEmptyHTML } from "../lib/sanitize.js";
+import { imagekit, removeTempTags } from "../lib/imagekit.js";
+import { sanitizeHTML, isEmptyHTML, mediaUrls } from "../lib/sanitize.js";
 import { RESERVED_SLUGS, slugify } from "../lib/slug.js";
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -84,7 +84,7 @@ export const getPosts = async (req, res) => {
 
 export const getPostBySlug = async (req, res) => {
   const { slug } = req.params;
-  const post = await Post.findOne({ slug }).populate("user", "username img");
+  const post = await Post.findOne({ slug }).populate("user", "username img clerkUserId");
   if (!post) {
     return res.status(404).json({ message: "Post not found" });
   }
@@ -148,7 +148,7 @@ export const createPost = async (req, res) => {
   });
 
   // not awaited, a slow ImageKit should not delay the response
-  if (img) removeTempTag(img);
+  removeTempTags([img, ...mediaUrls(safeContent)]);
 
   res.status(201).json(post);
 };
@@ -189,18 +189,15 @@ export const featurePost = async (req, res) => {
     return res.status(403).json({ message: "Forbidden in featurePost" });
   }
 
-  const post = await Post.findById(postId);
-  if (!post) {
-    return res.status(404).json({ message: "Post not found" });
-  }
-
-  const isFeatured = post.isFeatured;
+  // toggled by the database, so simultaneous requests can't get lost
   const updatedPost = await Post.findByIdAndUpdate(
     postId,
-    { isFeatured: !isFeatured },
-    { returnDocument: "after" } // Return the updated document
+    [{ $set: { isFeatured: { $not: "$isFeatured" } } }],
+    { returnDocument: "after", updatePipeline: true }
   );
-  // await post.save();
+  if (!updatedPost) {
+    return res.status(404).json({ message: "Post not found" });
+  }
 
   res
     .status(200)

@@ -11,28 +11,38 @@ export const getUserSavedPosts = async (req, res) => {
 };
 
 export const savePost = async (req, res) => {
-  const clerkUserId = req.userId;
   const { postId } = req.body;
+  const postExists = !!(await Post.exists({ _id: postId }));
 
-  // unsave if postId is already in user's savedPosts
-  const unsaved = await User.findOneAndUpdate(
-    { clerkUserId, savedPosts: postId },
-    { $pull: { savedPosts: postId } }
+  // toggled by the database, so simultaneous requests can't get lost.
+  // A deleted post can still be unsaved, but not saved
+  const saved = { $ifNull: ["$savedPosts", []] };
+  const before = await User.findOneAndUpdate(
+    { clerkUserId: req.userId },
+    [
+      {
+        $set: {
+          savedPosts: {
+            $cond: [
+              { $in: [postId, saved] },
+              { $filter: { input: saved, cond: { $ne: ["$$this", postId] } } },
+              postExists ? { $concatArrays: [saved, [postId]] } : saved,
+            ],
+          },
+        },
+      },
+    ],
+    { returnDocument: "before", updatePipeline: true }
   );
-  if (unsaved) {
+  if (!before) {
+    return res.status(404).json({ message: "User not found" });
+  }
+
+  if (before.savedPosts.includes(postId)) {
     return res.status(200).json("Post unsaved successfully");
   }
-
-  if (!(await Post.exists({ _id: postId }))) {
+  if (!postExists) {
     return res.status(404).json({ message: "Post not found" });
-  }
-
-  const user = await User.findOneAndUpdate(
-    { clerkUserId },
-    { $addToSet: { savedPosts: postId } }
-  );
-  if (!user) {
-    return res.status(404).json({ message: "User not found" });
   }
   res.status(200).json("Post saved successfully");
 };

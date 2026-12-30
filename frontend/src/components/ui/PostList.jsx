@@ -7,9 +7,10 @@ import { PostsAPI } from "../../api/req_modules/posts.js";
 
 const fetchPosts = (pageParam, searchParams) =>
   PostsAPI.getPosts({
+    ...Object.fromEntries(searchParams),
+    // last, so the address bar can't pin every request to one page
     page: pageParam,
     limit: 10,
-    ...Object.fromEntries(searchParams),
   });
 
 const PostList = () => {

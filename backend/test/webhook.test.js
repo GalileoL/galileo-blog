@@ -101,3 +101,36 @@ test("a database failure asks Clerk to retry", async () => {
   assert.equal(res.status, 500);
   assert.deepEqual(res.body, { message: "Internal server error" });
 });
+
+const stored = () => User.findOne({ clerkUserId: "user_1" });
+
+test("events that arrive late change nothing", async () => {
+  const update = (username, updated_at) =>
+    send({ type: "user.updated", data: userData({ username, updated_at }) });
+  await update("new", 200);
+  assert.equal((await update("old", 100)).status, 200);
+  assert.equal((await stored()).username, "new");
+  await update("newest", 300);
+  assert.equal((await stored()).username, "newest");
+
+  await send({ type: "user.deleted", data: { id: "user_1" } });
+  for (const type of ["user.created", "user.updated"]) {
+    const res = await send({ type, data: userData({ updated_at: 400 }) });
+    assert.equal(res.status, 200);
+    assert.equal(await stored(), null);
+  }
+});
+
+test("removing the username does not publish the email", async () => {
+  await send({ type: "user.created", data: userData({ updated_at: 1 }) });
+  const data = userData({ username: null, updated_at: 2 });
+  await send({ type: "user.updated", data });
+  assert.equal((await stored()).username, "ann");
+});
+
+test("a taken username is reported, so Clerk tries again", async () => {
+  mock.method(console, "error", () => {});
+  await send({ type: "user.created", data: userData() });
+  const data = userData({ id: "user_2", email_addresses: [] });
+  assert.equal((await send({ type: "user.created", data })).status, 500);
+});

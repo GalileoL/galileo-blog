@@ -6,7 +6,7 @@ const MAX_COMMENT_LENGTH = 1000;
 
 export const getCommentsByPostId = async (req, res) => {
   const comments = await Comment.find({ post: req.params.postId })
-    .populate("user", "username img")
+    .populate("user", "username img clerkUserId")
     .sort({ createdAt: -1 });
   res.status(200).json(comments);
 };
@@ -37,6 +37,11 @@ export const createCommentByPostId = async (req, res) => {
     post: postId,
     user: user._id,
   });
+  // the post may have been deleted meanwhile, together with its comments
+  if (!(await Post.exists({ _id: postId }))) {
+    await Comment.deleteOne({ _id: comment._id });
+    return res.status(404).json({ message: "Post not found" });
+  }
   res.status(201).json(comment);
 };
 
