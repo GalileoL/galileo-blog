@@ -62,10 +62,19 @@ const fileUrl = (userId, finalName) =>
 const readMeta = async (dir) =>
   JSON.parse(await fsp.readFile(path.join(dir, "meta.json"), "utf8"));
 
+const isExpired = (meta) => Date.now() - meta.ts > TMP_EXPIRE_MS;
+
 // unfinished uploads of a user: [{ id, dir, meta }]. MAX_OPEN_UPLOADS keeps
 // this short
 const listSessions = async (userTmp) => {
-  const ids = await fsp.readdir(userTmp).catch(() => []);
+  const entries = await fsp
+    .readdir(userTmp, { withFileTypes: true })
+    .catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+  // skip stray files such as .DS_Store
+  const ids = entries.filter((e) => e.isDirectory()).map((e) => e.name);
   const sessions = await Promise.all(
     ids.map(async (id) => {
       const dir = path.join(userTmp, id);
@@ -158,8 +167,7 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
   const sessions = [];
   for (const session of await listSessions(userTmp)) {
     const { dir, meta } = session;
-    const expired = Date.now() - meta.ts > TMP_EXPIRE_MS;
-    if (expired && !isLocked(dir)) {
+    if (isExpired(meta) && !isLocked(dir)) {
       // don't let it hold space until the next sweep
       await withLock(dir, () => fsp.rm(dir, { recursive: true, force: true }));
     } else {
@@ -176,9 +184,6 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
   );
   if (previous) {
     const { id, dir, meta } = previous;
-    if (isLocked(dir)) {
-      return fail(res, 409, "This file is being completed, try again later");
-    }
     const resumed = await writeJsonAtomic(path.join(dir, "meta.json"), {
       ...meta,
       ts: Date.now(),
@@ -186,6 +191,9 @@ const openSession = async (res, userId, { filename, size, mime, overallHash }) =
       () => true,
       () => false // just finished or removed, start over
     );
+    if (isLocked(dir)) {
+      return fail(res, 409, "This file is being completed, try again later");
+    }
     if (resumed) {
       return res.json({ uploadId: id, chunkSize: meta.chunkSize });
     }
@@ -250,6 +258,10 @@ const receiveChunk = async (req, res) => {
   try {
     meta = await readMeta(dir);
   } catch (error) {
+    return fail(res, 404, "Upload session not found");
+  }
+  // it can be removed at any moment, so don't revive it
+  if (isExpired(meta)) {
     return fail(res, 404, "Upload session not found");
   }
 

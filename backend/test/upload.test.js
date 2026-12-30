@@ -367,6 +367,11 @@ describe("upload", () => {
     assert.equal((await start(1)).status, 200); // resumed
 
     await fsp.writeFile(metaPath, JSON.stringify({ ...JSON.parse(text), ts: 1 }));
+    await fsp.writeFile(path.join(TMP_DIR, "user_many", ".DS_Store"), "x");
+    const late = await sendChunk(first.body.uploadId, 0, Buffer.from("0"), {
+      auth,
+    });
+    assert.equal(late.status, 404);
     assert.equal((await start(20)).status, 200);
     await assert.rejects(fsp.stat(metaPath), { code: "ENOENT" });
   });

@@ -61,6 +61,7 @@ export async function uploadLargeFile(
   // 3) init（get chunkSize from server end）
   onPhase("initialize upload session...");
   const init = await request(`${apiBase}/upload/init`, {
+    allow: [409],
     method: "POST",
     headers: headersJSON,
     body: JSON.stringify({
@@ -71,6 +72,13 @@ export async function uploadLargeFile(
     }),
     signal,
   });
+
+  // another tab finished the same file since the check
+  if (init.exists) {
+    onProgress(1);
+    return { ok: true, secondsPassed: true, url: init.url, hash: overallHash };
+  }
+  if (!init.uploadId) throw new Error(init.message || "init failed");
 
   const uploadId = init.uploadId;
   const serverChunkSize = init.chunkSize || chunkSize;

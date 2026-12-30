@@ -52,7 +52,8 @@ export const dirSize = async (dir) => {
   try {
     entries = await fsp.readdir(dir, { withFileTypes: true });
   } catch (error) {
-    return 0;
+    if (error.code === "ENOENT") return 0;
+    throw error; // don't report used space as free
   }
   for (const element of entries) {
     const p = path.join(dir, element.name);

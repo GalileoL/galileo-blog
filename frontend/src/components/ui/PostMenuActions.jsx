@@ -22,6 +22,8 @@ const PostMenuActions = ({ post }) => {
     queryKey: savedPostsKey,
     queryFn: () => UsersAPI.getUserSavedPosts(),
     enabled: isLoggedIn,
+    // http.js retries, and only for the same account
+    retry: false,
   });
 
   const isSaved = savedPosts?.includes(post._id) || false;
@@ -105,10 +107,10 @@ const PostMenuActions = ({ post }) => {
       toast.success(res.message);
     },
     onError: (error, target, context) => {
-      // only if still cached: the post may have been deleted meanwhile
+      // only if still cached: the post may be deleted or replaced meanwhile
       if (context?.prev) {
         queryClient.setQueryData(["post", target.slug], (old) =>
-          old ? context.prev : old
+          old?._id === target._id ? context.prev : old
         );
       }
       toast.error(error.message || "Failed to feature post");
