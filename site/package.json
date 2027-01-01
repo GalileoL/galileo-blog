@@ -12,7 +12,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "check:links": "node scripts/check-links.mjs",
-    "verify": "pnpm check && pnpm build && pnpm check:links"
+    "verify": "pnpm check && pnpm build && pnpm check:links",
+    "verify:pages": "node scripts/check-pages-target.mjs && node --test scripts/check-pages-target.test.mjs && pnpm verify"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",

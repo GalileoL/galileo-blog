@@ -26,13 +26,16 @@ const { origin, pathname: mount } = expectedHome;
 const errors = [];
 let checked = 0;
 
-function check(link, base, source) {
+function check(link, base, source, { absolute = false } = {}) {
   if (!link) return;
   let url;
   let path;
   try {
-    url = new URL(link, base);
-    if (url.origin !== origin || !['https:', 'http:'].includes(url.protocol)) return;
+    url = absolute ? new URL(link) : new URL(link, base);
+    if (url.origin !== origin || !['https:', 'http:'].includes(url.protocol)) {
+      if (absolute) errors.push(`${source}: metadata must use the configured origin "${link}"`);
+      return;
+    }
     if (!url.pathname.startsWith(mount)) {
       errors.push(`${source}: URL escapes the site mount "${link}"`);
       return;
@@ -70,9 +73,13 @@ for (const [file, $] of pages) {
   if (file !== '404.html' && $('link[rel=canonical]').attr('href') !== base.href) {
     errors.push(`${file}: expected canonical URL "${base.href}"`);
   }
-  $('a[href], link[href], img[src], script[src], meta[property="og:image"], meta[property="og:url"]').each((_, element) => {
+  if (file !== '404.html' && $('meta[property="og:url"]').attr('content') !== base.href) {
+    errors.push(`${file}: expected Open Graph URL "${base.href}"`);
+  }
+  $('a[href], link[href], img[src], script[src], meta[property="og:image"]').each((_, element) => {
     const node = $(element);
-    check(node.attr('href') ?? node.attr('src') ?? node.attr('content'), base, file);
+    const absolute = node.is('link[rel=canonical], link[type="application/rss+xml"], meta[property="og:image"]');
+    check(node.attr('href') ?? node.attr('src') ?? node.attr('content'), base, file, { absolute });
   });
   $('astro-island').each((_, element) => {
     check($(element).attr('component-url'), base, file);
@@ -86,9 +93,9 @@ for (const expected of ['rss.xml', 'sitemap-index.xml']) {
 }
 for (const file of xmlFiles) {
   const $ = load(await readFile(join(root, file), 'utf8'), { xml: true });
-  const targets = $('loc, channel > link, item > link');
+  const targets = $('loc, channel > link, item > link, item > guid[isPermaLink="true"]');
   if (targets.length === 0) errors.push(`${file}: no published URLs`);
-  targets.each((_, element) => check($(element).text(), expectedHome, file));
+  targets.each((_, element) => check($(element).text(), expectedHome, file, { absolute: true }));
 }
 
 const robots = await readFile(join(root, 'robots.txt'), 'utf8');

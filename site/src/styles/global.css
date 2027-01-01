@@ -72,7 +72,7 @@ h3 { font-size: clamp(1.45rem, 2.8vw, 2.25rem); }
 .field-bar, .field-caption { display: flex; align-items: center; justify-content: space-between; gap: .7rem; min-height: 51px; padding: .55rem .95rem; background: #222b20; }
 .field-bar { border-bottom: 1px solid #394534; }
 .field-caption { border-top: 1px solid #394534; }
-.field-label, .field-status, .field-caption p, .field-axis { font: 500 .68rem/1.5 var(--font-mono); }
+.field-label, .field-status, .field-caption p { font: 500 .68rem/1.5 var(--font-mono); }
 .field-label, .field-status { display: flex; gap: .48rem; align-items: center; }
 .field-glyph { color: var(--lime); font-size: 1.10rem; line-height: 1; }
 .field-status { color: #d1ddc2; }
@@ -88,8 +88,8 @@ h3 { font-size: clamp(1.45rem, 2.8vw, 2.25rem); }
 .field-poster, .field-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .field-poster { object-fit: contain; }
 .field-poster.is-covered { visibility: hidden; }
-.field-axis { pointer-events: none; position: absolute; bottom: .7rem; left: .86rem; color: #d1ddc2; border: 1px solid #455140; padding: .17rem .4rem; border-radius: .2rem; background: #191f18e0; }
-.field-axis span { margin-left: .35rem; }
+/* OrbitControls sets touch-action inline on the canvas event target. */
+.field-canvas > div, .field-canvas canvas { touch-action: pan-y !important; }
 .field-lab .field-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 24%); }
 .field-controls { background: #222b20; border-left: 1px solid #394534; display: flex; flex-direction: column; padding: 1.25rem; gap: .95rem; }
 .field-controls h2 { font-size: 1.34rem; letter-spacing: -.04em; }

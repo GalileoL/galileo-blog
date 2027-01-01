@@ -19,7 +19,7 @@ pnpm verify
 pnpm preview
 ```
 
-`verify` checks Astro and TypeScript, builds the static site to `dist/`, and verifies local page and asset URLs, anchors, RSS, and sitemap targets. The GitHub Actions workflow runs the same command for changes to this app. A static host must serve directory index files and use `404.html` for missing routes. Use `site/` as its working directory, `pnpm build` as its build command, and `dist/` as its output directory. Set `SITE_URL` to the verified canonical origin at build time for canonical links, social metadata, RSS, and the sitemap. Local builds default to `http://localhost:4321`.
+`verify` checks Astro and TypeScript, builds the static site to `dist/`, and verifies local page and asset URLs, anchors, RSS, and sitemap targets. The GitHub Actions workflow runs `pnpm verify:pages`, which first requires the GitHub Pages `SITE_URL` and `SITE_BASE`, then runs the same checks. A static host must serve directory index files and use `404.html` for missing routes. Use `site/` as its working directory, `pnpm build` as its build command, and `dist/` as its output directory. Set `SITE_URL` to the verified canonical origin at build time for canonical links, social metadata, RSS, and the sitemap. Local builds default to `http://localhost:4321`.
 
 ## Contributing
 
@@ -48,6 +48,8 @@ export SITE_BASE=/galileo-blog
 pnpm verify
 pnpm preview
 ```
+
+With that preview running on port 4321, `ego-browser nodejs < scripts/check-browser.mjs` runs the browser regression for touch gestures, Reset, and the WebGL fallback. It needs ego lite and is not part of CI.
 
 Open [http://localhost:4321/galileo-blog/](http://localhost:4321/galileo-blog/). Local preview serves routes under the project prefix. The generated feed, sitemap, and social metadata use the public URL.
 

@@ -94,7 +94,6 @@ export default function FieldIsland({ mode }: { mode: 'hero' | 'lab' }) {
 
   function reset() {
     setParams(fieldDefaults);
-    setMotionOverride(undefined);
     setPhaseReset((value) => value + 1);
     changeView('reset');
   }
@@ -169,7 +168,6 @@ export default function FieldIsland({ mode }: { mode: 'hero' | 'lab' }) {
               </SceneBoundary>
             </div>
           )}
-          <span className="field-axis" aria-hidden="true">↗ Z <span>↘ X</span></span>
         </div>
         {lab && (
           <aside className="field-controls" aria-label="Model controls">
@@ -201,7 +199,7 @@ export default function FieldIsland({ mode }: { mode: 'hero' | 'lab' }) {
         )}
       </div>
       <div className="field-caption">
-        <p id={`${id}-hint`}>{failed ? 'WebGL is unavailable. Showing a still of the default field.' : ready ? 'Drag to orbit · Arrow keys to turn · + / − to zoom' : 'Two sources · One sampled surface'}</p>
+        <p id={`${id}-hint`}>{failed ? 'WebGL is unavailable. Showing a still of the default field.' : ready ? 'Drag or swipe sideways to orbit · Arrow keys to turn · + / − to zoom' : 'Two sources · One sampled surface'}</p>
         {!lab && (enabled
           ? <button type="button" disabled={!ready} onClick={() => setMotionOverride(!playing)}>{playing ? 'Pause' : 'Play'}</button>
           : <button type="button" onClick={() => setEnabled(true)}>Run live model <span aria-hidden="true">↗</span></button>)}
