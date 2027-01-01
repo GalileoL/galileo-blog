@@ -8,6 +8,9 @@ const description = 'A closer look at the design and engineering behind the work
   <PageIntro section="Portfolio" title="Projects" description={description} />
   <section class="shell page-content" aria-labelledby="selected-work">
     <h2 class="sr-only" id="selected-work">Selected work</h2>
-    <ProjectCard />
+    <div class="card-stack">
+      <ProjectCard project="repo-insight" />
+      <ProjectCard />
+    </div>
   </section>
 </Site>
