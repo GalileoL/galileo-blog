@@ -1,0 +1,11 @@
+---
+interface Props { section: string; title: string; description: string; back?: { href: string; text: string }; }
+const { section, title, description, back } = Astro.props;
+---
+<header class="page-intro shell">
+  {back && <a class="back-link" href={back.href}>← {back.text}</a>}
+  <p class="eyebrow"><span class="dot"></span>{section}</p>
+  <h1>{title}</h1>
+  <p class="dek">{description}</p>
+  <slot />
+</header>

@@ -1,0 +1,27 @@
+---
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import Arrow from '../../components/Arrow.astro';
+const description = 'How a small browser instrument makes the geometry of two wave sources visible and adjustable.';
+---
+<Site title="Interference Atlas" description={description} image="/media/interference.png">
+  <PageIntro section="Project case study" title="Interference Atlas" description={description} back={{ href: '/projects/', text: 'Projects' }} />
+  <div class="shell page-content">
+    <div class="lab-links">
+      <a class="button button-dark" href="/lab/interference/">Open experiment <Arrow /></a>
+      <a class="text-link" href="/blog/sampling-wave-interference/">Read the implementation notes <Arrow diagonal /></a>
+    </div>
+    <div class="prose">
+      <h2 id="problem">The design problem</h2>
+      <p>Two waves can add to a large peak or cancel each other at a particular point. A small instrument makes that relationship visible by letting the reader change the amplitude, the spacing between sources, and the distance between crests independently.</p>
+
+      <h2 id="rendering">From equation to viewport</h2>
+      <p>The surface uses an indexed grid with orthogonal edges. Each point stores a pair of distance-based phase offsets. The renderer updates height and color in place, while source markers in the reference plane show where the waves originate.</p>
+      <p>An orthographic camera makes it easier to follow a crest across the field while orbiting. The line palette follows the normalized signal, so amplitude changes are visible as changes in height. A static plot generated from the same model supplies the first frame and the fallback if WebGL is unavailable.</p>
+
+      <h2 id="tradeoffs">Trade-offs</h2>
+      <p>The finite grid resolves broad interference bands and makes the sample spacing explicit. At a large zoom, the individual cells are visible. The model uses an idealized wave with constant amplitude over distance, so it is suited to studying superposition without adding attenuation or boundaries.</p>
+      <p>The lab can freeze time independently of camera movement. In that state, dragging the view or changing a parameter schedules a fresh frame, so the mesh stays responsive while the animation is paused.</p>
+    </div>
+  </div>
+</Site>

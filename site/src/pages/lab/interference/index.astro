@@ -1,0 +1,24 @@
+---
+import Site from '../../../layouts/Site.astro';
+import PageIntro from '../../../components/PageIntro.astro';
+import FieldIsland from '../../../components/FieldIsland';
+import Arrow from '../../../components/Arrow.astro';
+const description = 'Orbit a live 3D surface and see what happens when two radial waves meet.';
+---
+<Site title="Wave Interference" description={description} image="/media/interference.png">
+  <PageIntro section="Lab experiment" title="Wave Interference" description={description} back={{ href: '/lab/', text: 'Lab gallery' }} />
+  <div class="shell page-content">
+    <FieldIsland mode="lab" client:visible />
+    <noscript><p class="mb-4">The interactive viewport requires JavaScript. The still above shows the default field.</p></noscript>
+    <div class="lab-links">
+      <a class="text-link" href="/blog/sampling-wave-interference/">Read the technical note <Arrow diagonal /></a>
+      <a class="text-link" href="/lab/interference/model.ts.txt">Model source <Arrow diagonal /></a>
+      <a class="text-link" href="/lab/interference/scene.tsx.txt">Scene source <Arrow diagonal /></a>
+    </div>
+    <section class="prose" aria-labelledby="what-to-try">
+      <h2 id="what-to-try">What to try</h2>
+      <p>Pause the field, then move <strong>Source spacing</strong> towards zero. The two sources coincide and the resulting crests form rings again. Increase the spacing and look for the bands where peaks and troughs cancel.</p>
+      <p><strong>Spatial frequency</strong> packs more crests into the same area. <strong>Amplitude</strong> changes how far the surface moves vertically. Focus the viewport to orbit with the arrow keys, zoom with plus and minus, or restore the camera with zero. Reset restores the camera, wave settings, and time phase.</p>
+    </section>
+  </div>
+</Site>

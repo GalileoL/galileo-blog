@@ -1,0 +1,20 @@
+---
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+const description = 'Galileo is a portfolio and research notebook for web engineering and interactive graphics.';
+---
+<Site title="About and research" description={description}>
+  <PageIntro section="About & research" title="About Galileo" description={description} />
+  <div class="shell page-content">
+    <div class="prose">
+      <h2 id="questions">Research questions</h2>
+      <ul>
+        <li>How can direct manipulation help make a mathematical model legible?</li>
+        <li>Which parts of a graphics demo benefit from continuous rendering, and which can update on demand?</li>
+        <li>What can an experiment communicate through its controls, source, and first static frame?</li>
+      </ul>
+      <h2 id="current-study">Current study</h2>
+      <p>The <a href="/lab/interference/">wave interference experiment</a> takes those questions into one browser viewport. The <a href="/projects/interference-atlas/">case study</a> describes the interface and rendering decisions, and the <a href="/blog/sampling-wave-interference/">technical note</a> follows the model from equation to sampled mesh.</p>
+    </div>
+  </div>
+</Site>

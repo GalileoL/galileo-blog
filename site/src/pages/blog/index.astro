@@ -1,0 +1,21 @@
+---
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import PostRow from '../../components/PostRow.astro';
+import Arrow from '../../components/Arrow.astro';
+import { publishedPosts } from '../../lib/journal';
+const posts = await publishedPosts();
+const description = 'Technical notes on interactive graphics, rendering, and building for the web.';
+---
+<Site title="Journal" description={description}>
+  <PageIntro section="Writing" title="Engineering journal" description={description}>
+    <div class="mt-4 flex flex-wrap gap-5">
+      <a class="text-link" href="/blog/tags/">Browse tags <Arrow /></a>
+      <a class="text-link" href="/rss.xml">RSS feed <Arrow diagonal /></a>
+    </div>
+  </PageIntro>
+  <section class="shell page-content" aria-labelledby="entries">
+    <h2 id="entries" class="sr-only">Journal entries</h2>
+    {posts.map((post) => <PostRow post={post} />)}
+  </section>
+</Site>

@@ -1,0 +1,15 @@
+---
+import Site from '../../../layouts/Site.astro';
+import PageIntro from '../../../components/PageIntro.astro';
+import { publishedPosts, tagUrl } from '../../../lib/journal';
+const tags = [...new Set((await publishedPosts()).flatMap(({ data }) => data.tags))].sort();
+const description = 'Browse published journal entries by topic.';
+---
+<Site title="Journal tags" description={description}>
+  <PageIntro section="Journal" title="Tags" description={description} back={{ href: '/blog/', text: 'Journal' }} />
+  <div class="shell page-content">
+    <ul class="tags" aria-label="Journal tags">
+      {tags.map((tag) => <li><a href={tagUrl(tag)}>{tag}</a></li>)}
+    </ul>
+  </div>
+</Site>

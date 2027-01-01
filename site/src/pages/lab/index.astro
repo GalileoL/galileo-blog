@@ -1,0 +1,13 @@
+---
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import ProjectCard from '../../components/ProjectCard.astro';
+const description = 'A gallery of browser experiments with controls, source code, and notes on how they work.';
+---
+<Site title="Lab" description={description}>
+  <PageIntro section="Experiments" title="The Lab" description={description} />
+  <section class="shell page-content" aria-labelledby="experiments">
+    <h2 class="sr-only" id="experiments">Experiment gallery</h2>
+    <ProjectCard lab />
+  </section>
+</Site>

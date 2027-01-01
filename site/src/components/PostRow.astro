@@ -1,0 +1,18 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { formatDate, postUrl, tagUrl } from '../lib/journal';
+import Arrow from './Arrow.astro';
+interface Props { post: CollectionEntry<'journal'>; }
+const { post } = Astro.props;
+const { title, description, date, author, tags } = post.data;
+---
+<article class="post-row">
+  <p class="post-date"><time datetime={date.toISOString()}>{formatDate(date)}</time><span>{author}</span></p>
+  <div>
+    <h3><a href={postUrl(post.id)}>{title} <Arrow diagonal /></a></h3>
+    <p>{description}</p>
+    <ul class="tags" aria-label="Tags">
+      {tags.map((tag) => <li><a href={tagUrl(tag)}>{tag}</a></li>)}
+    </ul>
+  </div>
+</article>
