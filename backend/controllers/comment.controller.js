@@ -1,73 +1,63 @@
 import Comment from "../models/comment.model.js";
+import Post from "../models/post.model.js";
 import User from "../models/user.model.js";
 
-export const getCommentsByPostId = async (req, res) => {
-  try {
-    const { postId } = req.params;
-    console.log("req.params is ", req.params);
+const MAX_COMMENT_LENGTH = 1000;
 
-    const comments = await Comment.find({ post: postId })
-      .populate("user", "username img")
-      .sort({ createdAt: -1 });
-    console.log("Comments for postId:", postId, "Comments:", comments);
-    res.status(200).json(comments);
-  } catch (error) {
-    console.error("Error fetching comments:", error);
-    res.status(500).json({ message: "Internal server error" });
-  }
-  //   console.log("Fetching comments for postId:", req.params.postId);
+export const getCommentsByPostId = async (req, res) => {
+  const comments = await Comment.find({ post: req.params.postId })
+    .populate("user", "username img clerkUserId")
+    .sort({ createdAt: -1 });
+  res.status(200).json(comments);
 };
 
 export const createCommentByPostId = async (req, res) => {
-  // verify that the user is authenticated
-  const clerkUserId = req.auth().userId;
-  if (!clerkUserId) {
-    return res.status(401).json({ message: "Unauthorized in createComment" });
-  }
-
-  const user = await User.findOne({ clerkUserId });
+  const user = await User.findOne({ clerkUserId: req.userId });
   if (!user) {
     return res.status(401).json({ message: "user is not found" });
+  }
+
+  const desc = req.body?.desc;
+  if (typeof desc !== "string" || !desc.trim()) {
+    return res.status(400).json({ message: "Comment is required" });
+  }
+  if (desc.trim().length > MAX_COMMENT_LENGTH) {
+    return res.status(400).json({
+      message: `Comment is limited to ${MAX_COMMENT_LENGTH} characters`,
+    });
   }
 
   const { postId } = req.params;
-  //   const { content } = req.body;
+  if (!(await Post.exists({ _id: postId }))) {
+    return res.status(404).json({ message: "Post not found" });
+  }
 
-  //   if (!content) {
-  //     return res.status(400).json({ message: "Content is required" });
-  //   }
-
-  const newComment = new Comment({
-    ...req.body,
+  const comment = await Comment.create({
+    desc: desc.trim(),
     post: postId,
     user: user._id,
   });
-  const comment = await newComment.save();
-
-  // set a timeout to test the comment creation
-  setTimeout(() => {
-    res.status(201).json(comment);
-  }, 3000);
-};
-export const deleteCommentByCommentId = async (req, res) => {
-  // verify that the user is authenticated
-  const clerkUserId = req.auth().userId;
-  if (!clerkUserId) {
-    return res.status(401).json({ message: "Unauthorized in createComment" });
+  // the post may have been deleted meanwhile, together with its comments
+  if (!(await Post.exists({ _id: postId }))) {
+    await Comment.deleteOne({ _id: comment._id });
+    return res.status(404).json({ message: "Post not found" });
   }
+  res.status(201).json(comment);
+};
+
+export const deleteCommentByCommentId = async (req, res) => {
+  const { commentId } = req.params;
 
   const role = req.auth().sessionClaims?.metadata?.role || "user";
   if (role === "admin") {
-    await Comment.findByIdAndDelete(req.params.commentId);
-    return res.status(200).send("Comment deleted successfully");
+    await Comment.findByIdAndDelete(commentId);
+    return res.status(200).json({ message: "Comment deleted successfully" });
   }
 
-  const user = await User.findOne({ clerkUserId });
+  const user = await User.findOne({ clerkUserId: req.userId });
   if (!user) {
     return res.status(401).json({ message: "user is not found" });
   }
-
-  const { commentId } = req.params;
 
   const deletedComment = await Comment.findOneAndDelete({
     _id: commentId,

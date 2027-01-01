@@ -2,8 +2,6 @@ import { Link } from "react-router-dom";
 import { FeaturePosts, MainCategories, PostList } from "../components";
 
 const Homepage = () => {
-  console.log("it comes to Homepage");
-
   return (
     <div className="mt-4 flex flex-col gap-4">
       {/* breadcrumb */}
@@ -17,11 +15,11 @@ const Homepage = () => {
         {/* titles */}
         <div>
           <h1 className="text-grey-800 text-2xl md:text-5xl lg:text-6xl font-bond">
-            Lorem ipsum, dolor sit amet consectetur adipisicing elit.
+            Stories and notes on building for the web.
           </h1>
           <p className="mt-8 text-md md:text-xl text-gray-500">
-            Lorem ipsum dolor sit, amet consectetur adipisicing elit. Accusamus
-            consequuntur nam laudantium quia magnam
+            Articles on web design, development, databases, search engines and
+            marketing. Read what is new, or write your own.
           </p>
         </div>
         {/* animated button */}

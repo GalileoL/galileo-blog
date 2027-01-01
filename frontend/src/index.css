@@ -26,3 +26,8 @@ body {
 .ql-editor {
   border: none !important;
 }
+
+.ql-video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}

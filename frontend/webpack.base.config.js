@@ -4,20 +4,16 @@ import HtmlWebpackPlugin from "html-webpack-plugin";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import webpack from "webpack";
-import { rules } from "eslint-plugin-react-refresh";
-import test from "node:test";
-import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import fs from "node:fs";
 import dotenv from "dotenv";
-import { argv } from "node:process";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // handle import.meta.env to be compatible with webpack
-const MODE = argv.mode || process.env.NODE_ENV || "production";
+const MODE = process.env.NODE_ENV || "production";
 const envPath = `.env.${MODE}`;
 if (fs.existsSync(envPath)) {
   dotenv.config({ path: envPath });
@@ -33,7 +29,13 @@ const publicEnv = pickPublic(process.env);
 
 let pluginArr = [
   new HtmlWebpackPlugin({
-    template: path.resolve(__dirname, "index.html"),
+    // index.html is written for Vite: drop its entry script (webpack injects its
+    // own) and resolve the %BASE_URL% placeholder
+    templateContent: () =>
+      fs
+        .readFileSync(path.resolve(__dirname, "index.html"), "utf8")
+        .replace(/\s*<script type="module"[^>]*><\/script>/, "")
+        .replaceAll("%BASE_URL%", "/"),
     filename: "index.html",
   }),
   new webpack.DefinePlugin({

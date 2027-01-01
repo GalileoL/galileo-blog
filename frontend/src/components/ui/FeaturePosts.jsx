@@ -1,38 +1,22 @@
-import axios from "axios";
 import IKImage from "../imagekit/IKImage";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "react-toastify";
 import { format } from "timeago.js";
 import FeaturePostsSkeleton from "../skeletons/FeaturePostsSkeleton";
 import { PostsAPI } from "../../api/req_modules/posts";
-const fetchFeaturedPosts = async () => {
-  // const response = await axios.get(`${import.meta.env.VITE_API_URL}/posts`, {
-  //   params: {
-  //     featured: true,
-  //     limit: 4,
-  //     sort: "newest",
-  //   },
-  // });
-  console.log("Fetching featured posts...");
 
-  const posts = await PostsAPI.getPosts({
+const fetchFeaturedPosts = () =>
+  PostsAPI.getPosts({
     featured: true,
     limit: 4,
     sort: "newest",
   });
-  console.log("Fetched featured posts:", posts);
-  return posts || [];
-};
 
 const FeaturePosts = () => {
-  console.log("it comes to FeaturePosts");
   const { isPending, error, data } = useQuery({
     queryKey: ["featuredPosts"],
-    queryFn: () => fetchFeaturedPosts(),
+    queryFn: fetchFeaturedPosts,
   });
-  console.log("FeaturePosts data:", data);
-  console.log("FeaturePosts error:", error);
 
   if (isPending) return <FeaturePostsSkeleton />;
   if (error) return <div>Error: {error.message ?? "Unknown error"}</div>;
@@ -73,7 +57,7 @@ const FeaturePosts = () => {
           </div>
           {/* title */}
           <Link
-            to={`/posts/${posts[0].slug}`}
+            to={`/posts/${encodeURIComponent(posts[0].slug)}`}
             className=" text-xl lg:text-3xl font-semibold lg:font-bold"
           >
             {posts[0].title || "Untitled Post"}
@@ -114,7 +98,7 @@ const FeaturePosts = () => {
               </div>
               {/* title */}
               <Link
-                to={`/posts/${posts[1].slug}`}
+                to={`/posts/${encodeURIComponent(posts[1].slug)}`}
                 className=" text-base sm:text-lg md:text-2xl lg:text-xl xl:text-2xl font-medium"
               >
                 {posts[1].title || "Untitled Post"}
@@ -152,7 +136,7 @@ const FeaturePosts = () => {
               </div>
               {/* title */}
               <Link
-                to={`/posts/${posts[2].slug}`}
+                to={`/posts/${encodeURIComponent(posts[2].slug)}`}
                 className=" text-base sm:text-lg md:text-2xl lg:text-xl xl:text-2xl font-medium"
               >
                 {posts[2].title || "Untitled Post"}
@@ -190,7 +174,7 @@ const FeaturePosts = () => {
               </div>
               {/* title */}
               <Link
-                to={`/posts/${posts[3].slug}`}
+                to={`/posts/${encodeURIComponent(posts[3].slug)}`}
                 className=" text-base sm:text-lg md:text-2xl lg:text-xl xl:text-2xl font-medium"
               >
                 {posts[3].title || "Untitled Post"}

@@ -1,23 +1,18 @@
-import * as fsp from "node:fs/promises";
+// Locks live in this process, like the semaphores and the quota: a crash
+// releases them, and nobody can remove a lock that someone else holds
+const held = new Set();
 
-export const withFilelock = async (lockPath, fn) => {
-  let handle;
-  try {
-    // get handle, "w" means write, "x" means exclusive
-    handle = await fsp.open(lockPath, "wx");
-  } catch (error) {
-    if (error?.code === "EEXIST") {
-      const err = new Error("locked");
-      err.status = 409;
-      throw err;
-    }
-    throw error;
+export const isLocked = (key) => held.has(key);
+
+// run fn while holding the lock, or fail with 409 if it is taken
+export const withLock = async (key, fn) => {
+  if (held.has(key)) {
+    throw Object.assign(new Error("locked"), { status: 409 });
   }
+  held.add(key);
   try {
-    await fn();
+    return await fn();
   } finally {
-    // release the lock
-    await handle?.close().catch(() => {});
-    await fsp.rm(lockPath, { force: true }).catch(() => {});
+    held.delete(key);
   }
 };

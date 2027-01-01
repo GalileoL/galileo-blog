@@ -1,64 +1,57 @@
-import { useAuth, useUser } from "@clerk/clerk-react";
+import { useUser } from "@clerk/clerk-react";
 import "react-quill-new/dist/quill.snow.css";
-// import ReactQuill from "react-quill-new";
-import { useMutation } from "@tanstack/react-query";
-import axios from "axios";
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState, lazy, Suspense } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { IKUpload } from "../components";
-import DOMPurify from "dompurify";
+import { sanitizeHtml } from "../lib/sanitize.js";
+import { CATEGORIES } from "../constants/categories.js";
 import { PostsAPI } from "../api/req_modules/posts.js";
 import WritePageSkeleton from "../components/skeletons/WritePageSkeleton.jsx";
 import ReactQuillSkeleton from "../components/skeletons/ReactQuillSkeleton.jsx";
 
 const ReactQuill = lazy(() => import("react-quill-new"));
 
+const escapeAttr = (v) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+
 const WritePage = () => {
   const { isLoaded, isSignedIn } = useUser();
   const [value, setValue] = useState("");
   const [cover, setCover] = useState("");
-  const [img, setImg] = useState("");
-  const [video, setVideo] = useState("");
   const [progress, setProgress] = useState(0);
+  // counted, not derived from the progress: that is 0 or 100 while waiting
+  const [uploads, setUploads] = useState(0);
+  const trackUpload = (pending) => setUploads((n) => n + (pending ? 1 : -1));
 
-  // insert image and video to react-quill editor
-  useEffect(() => {
-    img &&
-      setValue((prev) => {
-        return prev + `<img src="${img.url}" alt="image" class="w-full" />`;
-      });
-  }, [img]);
-  useEffect(() => {
-    video &&
-      setValue((prev) => {
-        return prev + `<p><iframe class="ql-video" src="${video.url}"/></p>`;
-      });
-  }, [video]);
+  // insert uploaded image and video into the react-quill editor
+  const insertImage = (file) =>
+    setValue(
+      (prev) =>
+        `${prev}<img src="${escapeAttr(file.url)}" alt="image" class="w-full" />`
+    );
+  const insertVideo = (file) =>
+    setValue(
+      (prev) =>
+        `${prev}<iframe class="ql-video" frameborder="0" allowfullscreen="true" src="${escapeAttr(file.url)}"></iframe>`
+    );
 
   const navigate = useNavigate();
-
-  const { getToken } = useAuth();
+  const queryClient = useQueryClient();
 
   // this is for sending the post data to the backend
   // we use react-query to handle the mutation
   const mutation = useMutation({
-    mutationFn: async (newPost) => {
-      // const token = await getToken();
-      // return axios.post(`${import.meta.env.VITE_API_URL}/posts`, newPost, {
-      //   headers: {
-      //     Authorization: `Bearer ${token}`,
-      //   },
-      // });
-      return PostsAPI.createPost(newPost);
-    },
+    mutationFn: (newPost) => PostsAPI.createPost(newPost),
     onSuccess: (res) => {
-      console.log("success!", res.data);
+      queryClient.invalidateQueries({ queryKey: ["posts"] });
+      queryClient.invalidateQueries({ queryKey: ["featuredPosts"] });
+      // a deleted post may have used the same slug
+      queryClient.removeQueries({ queryKey: ["post", res.slug] });
       toast.success("Post created successfully!");
-      navigate(`/posts/${res.data.slug}`);
+      navigate(`/posts/${res.slug}`);
     },
   });
-  // console.log(mutation);
 
   if (!isLoaded)
     return (
@@ -72,21 +65,22 @@ const WritePage = () => {
   const handleSubmit = (e) => {
     // Prevent the default form submission, keep SPA handling
     e.preventDefault();
+    if (uploads > 0) {
+      toast.error("Please wait for the upload to finish");
+      return;
+    }
     const formData = new FormData(e.target);
 
     // XSS protection: sanitize the content
-    const safeContent = DOMPurify.sanitize(value, {
-      USE_PROFILES: { html: true },
-    });
+    const safeContent = sanitizeHtml(value);
 
     const data = {
-      img: cover.filePath || "",
+      img: cover?.filePath || "",
       title: formData.get("title"),
       category: formData.get("category"),
       desc: formData.get("desc"),
       content: safeContent,
     };
-    console.log("Submitting post data:", data);
     // check title
     if (!data.title) {
       toast.error("Title is required");
@@ -106,13 +100,18 @@ const WritePage = () => {
     mutation.mutate(data);
   };
 
-  const editorDisabled = mutation.isPending || (0 < progress && progress < 100);
+  const editorDisabled = mutation.isPending || uploads > 0;
 
   return (
     <div className="flex flex-col gap-6 md:h-[calc(100vh-80px)]">
       <h1 className="text-cl font-light">Create a new post</h1>
       <form onSubmit={handleSubmit} className="flex flex-col gap-6 flex-1 mb-6">
-        <IKUpload type="image" setProgress={setProgress} setData={setCover}>
+        <IKUpload
+              type="image"
+              setProgress={setProgress}
+              setData={setCover}
+              onPendingChange={trackUpload}
+            >
           <button
             type="button"
             className=" bg-white w-max p-2 shadow-md rounded-xl text-sm text-gray-500"
@@ -149,41 +148,57 @@ const WritePage = () => {
           </div>
         )}
 
+        <label htmlFor="title" className="sr-only">
+          Title
+        </label>
         <input
+          id="title"
           type="text"
           placeholder="My Awesome Story"
           className=" p-2 text-4xl font-semibold bg-transparent outline-none"
           name="title"
         />
         <div className="flex items-center gap-4">
-          <label htmlFor="" className="text-sm ">
-            Choose a catrgory:
+          <label htmlFor="category" className="text-sm ">
+            Choose a category:
           </label>
           <select
             name="category"
-            id=""
+            id="category"
             className="rounded-xl bg-white shadow-md  p-2"
           >
-            <option value="general">General</option>
-            <option value="web-design">Web Design</option>
-            <option value="development">Development</option>
-            <option value="databases">Databases</option>
-            <option value="seo">Search Engines</option>
-            <option value="marketing">Marketing</option>
+            {CATEGORIES.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </div>
+        <label htmlFor="desc" className="sr-only">
+          Description
+        </label>
         <textarea
           name="desc"
-          id=""
+          id="desc"
           placeholder="A short description of your post"
           className="bg-white shadow-md rounded-xl p-4"
         ></textarea>
         <div className="flex flex-1">
           <div className="flex flex-col gap-2 mr-2">
-            <IKUpload type="image" setProgress={setProgress} setData={setImg}>
+            <IKUpload
+              type="image"
+              setProgress={setProgress}
+              setData={insertImage}
+              onPendingChange={trackUpload}
+            >
               <span> 🌉</span>
             </IKUpload>
-            <IKUpload type="video" setProgress={setProgress} setData={setVideo}>
+            <IKUpload
+              type="video"
+              setProgress={setProgress}
+              setData={insertVideo}
+              onPendingChange={trackUpload}
+            >
               <span> 🎥</span>
             </IKUpload>
           </div>
@@ -205,7 +220,7 @@ const WritePage = () => {
           </Suspense>
         </div>
         <button
-          disabled={mutation.isPending || (0 < progress && progress < 100)}
+          disabled={editorDisabled}
           className="bg-blue-800 disabled:bg-blue-300 disabled:cursor-not-allowed text-white  rounded-xl font-medium mt-4 p-2 w-36 cursor-pointer"
         >
           {mutation.isPending ? "Loading..." : "send"}

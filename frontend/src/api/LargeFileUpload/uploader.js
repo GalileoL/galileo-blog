@@ -1,5 +1,25 @@
-// example：import { uploadLargeFile } from '@/api/upload/uploader'
-//       await uploadLargeFile(file, { apiBase: '/api', concurrency: 4, userId, onProgress, onPhase, signal });
+// example: import { uploadLargeFile } from './api/LargeFileUpload/uploader'
+//       await uploadLargeFile(file, { apiBase: '/api', concurrency: 4, onProgress, onPhase, signal });
+// Requires a signed-in user: every request carries a Bearer token.
+import { getAuthToken } from "../../auth/tokenProvider.js";
+
+// fetch with a fresh Authorization header; throws unless the status is OK
+async function request(url, { headers, allow = [], ...options } = {}) {
+  const token = await getAuthToken();
+  const res = await fetch(url, {
+    ...options,
+    headers: token
+      ? { ...headers, Authorization: `Bearer ${token}` }
+      : headers,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok && !allow.includes(res.status)) {
+    throw new Error(
+      body?.message || body?.error || `Request failed (${res.status})`
+    );
+  }
+  return body ?? {};
+}
 
 export async function uploadLargeFile(
   file,
@@ -7,7 +27,6 @@ export async function uploadLargeFile(
     apiBase = "/api",
     chunkSize = 5 * 1024 * 1024, // frontend initial value, will be finalized by server response
     concurrency = 4,
-    userId, //  if not login, can pass a string for isolation; if logged in, can not pass
     onProgress = () => {}, // get progress [0,1]
     onPhase = () => {}, // show phase text
     signal, // can pass AbortController.signal to cancel
@@ -15,26 +34,24 @@ export async function uploadLargeFile(
 ) {
   const headersJSON = { "Content-Type": "application/json" };
   const headersOctet = { "Content-Type": "application/octet-stream" };
-  if (userId) {
-    headersJSON["X-User-Id"] = userId;
-    headersOctet["X-User-Id"] = userId;
-  }
 
   // 1)    In web worker, calculate incremental SHA-256 (whole file) + per-chunk SHA-256
   onPhase("calculate hash SHA-256...");
-  const { perChunkHashes, overallHash } = await hashInWorker(file, {
+  let { perChunkHashes, overallHash } = await hashInWorker(file, {
     chunkSize,
     signal,
   });
 
   // 2) check fast upload
   onPhase("check fast upload...");
-  const pre = await fetch(`${apiBase}/upload/check`, {
+  // 409 means "file already exists"
+  const pre = await request(`${apiBase}/upload/check`, {
+    allow: [409],
     method: "POST",
     headers: headersJSON,
     body: JSON.stringify({ filename: file.name, size: file.size, overallHash }),
     signal,
-  }).then((r) => r.json());
+  });
 
   if (pre.exists) {
     onProgress(1);
@@ -43,7 +60,8 @@ export async function uploadLargeFile(
 
   // 3) init（get chunkSize from server end）
   onPhase("initialize upload session...");
-  const init = await fetch(`${apiBase}/upload/init`, {
+  const init = await request(`${apiBase}/upload/init`, {
+    allow: [409],
     method: "POST",
     headers: headersJSON,
     body: JSON.stringify({
@@ -53,17 +71,32 @@ export async function uploadLargeFile(
       overallHash,
     }),
     signal,
-  }).then((r) => r.json());
+  });
+
+  // another tab finished the same file since the check
+  if (init.exists) {
+    onProgress(1);
+    return { ok: true, secondsPassed: true, url: init.url, hash: overallHash };
+  }
+  if (!init.uploadId) throw new Error(init.message || "init failed");
 
   const uploadId = init.uploadId;
   const serverChunkSize = init.chunkSize || chunkSize;
   const total = Math.ceil(file.size / serverChunkSize);
 
+  // the chunk hashes must match the chunk size the server expects
+  if (serverChunkSize !== chunkSize) {
+    onPhase("calculate hash SHA-256...");
+    ({ perChunkHashes } = await hashInWorker(file, {
+      chunkSize: serverChunkSize,
+      signal,
+    }));
+  }
+
   // 4) check uploaded chunks
-  const status = await fetch(`${apiBase}/upload/${uploadId}/status`, {
-    headers: userId ? { "X-User-Id": userId } : undefined,
+  const status = await request(`${apiBase}/upload/${uploadId}/status`, {
     signal,
-  }).then((r) => r.json());
+  });
   const uploaded = new Set(status.uploaded || []);
 
   // initial
@@ -84,8 +117,6 @@ export async function uploadLargeFile(
   await new Promise((resolve, reject) => {
     const pump = () => {
       if (stopped) return;
-      if (next >= total && inflight === 0) return resolve();
-
       while (inflight < concurrency && next < total && !stopped) {
         const index = next++;
         if (uploaded.has(index)) continue;
@@ -97,7 +128,7 @@ export async function uploadLargeFile(
           const blob = file.slice(start, end);
           const hash = perChunkHashes[index]; // Worker
 
-          const resp = await fetch(
+          const resp = await request(
             `${apiBase}/upload/${uploadId}/chunk?index=${index}&hash=${hash}`,
             {
               method: "POST",
@@ -105,7 +136,7 @@ export async function uploadLargeFile(
               body: blob,
               signal,
             }
-          ).then((r) => r.json());
+          );
 
           if (!(resp.ok || resp.dedup)) {
             throw new Error("chunk failed: " + JSON.stringify(resp));
@@ -123,17 +154,18 @@ export async function uploadLargeFile(
             reject(err);
           });
       }
+      // every remaining chunk may have been skipped as already uploaded
+      if (next >= total && inflight === 0) resolve();
     };
     pump();
   });
 
   // 6) merge
   onPhase("merging chunks...");
-  const done = await fetch(`${apiBase}/upload/${uploadId}/complete`, {
+  const done = await request(`${apiBase}/upload/${uploadId}/complete`, {
     method: "POST",
-    headers: userId ? { "X-User-Id": userId } : undefined,
     signal,
-  }).then((r) => r.json());
+  });
 
   if (!(done.ok || done.already)) {
     throw new Error(done.error || "merge failed");

@@ -2,7 +2,6 @@ import { merge } from "webpack-merge";
 import baseConfig from "./webpack.base.config.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import webpack from "webpack";
 import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import { BundleAnalyzerPlugin } from "webpack-bundle-analyzer";
 import TerserPlugin from "terser-webpack-plugin";
@@ -17,7 +16,7 @@ export default merge(baseConfig, {
     new BundleAnalyzerPlugin({
       analyzerMode: "static",
       reportFilename: "bundle-report.html",
-      openAnalyzer: true,
+      openAnalyzer: false,
     }),
     // new webpack.DllReferencePlugin({
     //   context: __dirname,

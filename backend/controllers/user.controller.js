@@ -1,17 +1,8 @@
+import Post from "../models/post.model.js";
 import User from "../models/user.model.js";
 
 export const getUserSavedPosts = async (req, res) => {
-  //   console.log("req.auth:", req.auth());
-
-  // verify that the user is authenticated
-  const clerkUserId = req.auth().userId;
-  if (!clerkUserId) {
-    return res
-      .status(401)
-      .json({ message: "Unauthorized in getUserSavedPosts" });
-  }
-
-  const user = await User.findOne({ clerkUserId });
+  const user = await User.findOne({ clerkUserId: req.userId });
   if (!user) {
     return res.status(404).json({ message: "User not found" });
   }
@@ -20,38 +11,38 @@ export const getUserSavedPosts = async (req, res) => {
 };
 
 export const savePost = async (req, res) => {
-  // verify that the user is authenticated
-  const clerkUserId = req.auth().userId;
-  if (!clerkUserId) {
-    return res.status(401).json({ message: "Unauthorized in savePost" });
-  }
+  const { postId } = req.body;
+  const postExists = !!(await Post.exists({ _id: postId }));
 
-  //   console.log("clerkUserId:", clerkUserId);
-
-  const user = await User.findOne({ clerkUserId });
-  if (!user) {
+  // toggled by the database, so simultaneous requests can't get lost.
+  // A deleted post can still be unsaved, but not saved
+  const saved = { $ifNull: ["$savedPosts", []] };
+  const before = await User.findOneAndUpdate(
+    { clerkUserId: req.userId },
+    [
+      {
+        $set: {
+          savedPosts: {
+            $cond: [
+              { $in: [postId, saved] },
+              { $filter: { input: saved, cond: { $ne: ["$$this", postId] } } },
+              postExists ? { $concatArrays: [saved, [postId]] } : saved,
+            ],
+          },
+        },
+      },
+    ],
+    { returnDocument: "before", updatePipeline: true }
+  );
+  if (!before) {
     return res.status(404).json({ message: "User not found" });
   }
 
-  const { postId } = req.body;
-  if (!postId) {
-    return res.status(400).json({ message: "Post ID is required" });
+  if ((before.savedPosts ?? []).includes(postId)) {
+    return res.status(200).json("Post unsaved successfully");
   }
-
-  //   console.log("user savedPosts:", user.savedPosts);
-
-  // Check if postId is already in user's savedPosts
-  const isSaved = user.savedPosts.some((p) => {
-    // console.log("Checking saved post:", p, "against postId:", postId);
-
-    return p === postId;
-  });
-  if (!isSaved) {
-    await User.findByIdAndUpdate(user._id, { $push: { savedPosts: postId } });
-  } else {
-    await User.findByIdAndUpdate(user._id, { $pull: { savedPosts: postId } });
+  if (!postExists) {
+    return res.status(404).json({ message: "Post not found" });
   }
-  res
-    .status(200)
-    .json(isSaved ? "Post unsaved successfully" : "Post saved successfully");
+  res.status(200).json("Post saved successfully");
 };
