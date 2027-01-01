@@ -11,6 +11,9 @@ export default defineConfig({
   base: process.env.SITE_BASE || '/',
   output: 'static',
   trailingSlash: 'always',
+  // Pages caches HTML for 10 minutes while each deploy removes old hashed files.
+  // Inlined CSS keeps a cached page styled after a release.
+  build: { inlineStylesheets: 'always' },
   integrations: [mdx(), react(), sitemap({ filter: (url) => new URL(url).pathname !== '/404.html' })],
   markdown: {
     syntaxHighlight: 'shiki',
