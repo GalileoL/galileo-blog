@@ -131,7 +131,7 @@ h3 { font-size: clamp(1.45rem, 2.8vw, 2.25rem); }
 .back-link { display: inline-block; font-size: .88rem; text-decoration: underline; text-underline-offset: .25em; color: var(--muted); margin-bottom: 1.25rem; }
 .page-content { padding-bottom: clamp(3.2rem, 7vw, 6rem); }
 .page-content > .field-frame { margin-bottom: 1.5rem; }
-.page-content > .feature-card h3 { font-size: clamp(1.85rem, 4vw, 3.25rem); }
+.page-content > .feature-card h3, .page-content > .card-stack > .feature-card h3 { font-size: clamp(1.85rem, 4vw, 3.25rem); }
 .prose { max-width: 69ch; font-size: 1.04rem; overflow-wrap: anywhere; }
 .prose h2 { font-size: clamp(1.95rem, 3.9vw, 3rem); margin: 1.6em 0 .46em; }
 .prose h3 { font-size: 1.5rem; margin: 1.45em 0 .48em; }

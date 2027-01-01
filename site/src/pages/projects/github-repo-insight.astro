@@ -23,7 +23,7 @@ const description = 'A dashboard for reading a GitHub repository by its history,
 
       <h2 id="features">What it does</h2>
       <p>Enter <code>owner/repo</code> or paste a GitHub URL to get a dashboard: repository facts, language share, top contributors, weekly and daily commit activity, issues and pull requests opened per month, and releases. Cards can be dragged into a different order, which is remembered in the browser.</p>
-      <p>After signing in with GitHub, you can index a repository and ask it questions. Answers stream in as they are written and cite their sources with links back to GitHub. The index draws on the README, issues, pull requests, releases, commits and selected source files. A finished answer can be shared as a link that expires after seven days.</p>
+      <p>After signing in with GitHub, you can index a repository and ask it questions. Answers stream in as they are written, and those built from retrieved passages cite their sources with links back to GitHub. The index draws on the README, issues, pull requests, releases, commits and selected source files. A finished answer can be shared as a link that expires after seven days.</p>
 
       <h2 id="architecture">Architecture</h2>
       <p>The client is a React and TypeScript single-page app built with Vite, using TanStack Query for server data and ECharts for the charts. Serverless functions on Vercel handle GitHub sign-in, proxy dashboard requests to the GitHub API and run the question pipeline. Upstash Vector holds the embeddings. Upstash Redis holds rate limits, stream checkpoints and shared answers. Embeddings come from OpenAI, and the model that writes answers is chosen by configuration.</p>
@@ -32,7 +32,7 @@ const description = 'A dashboard for reading a GitHub repository by its history,
         <li>Check that the signed-in user can read the repository, then apply the daily limit.</li>
         <li>Decide whether it asks for a count or ranking, which is computed from the GitHub API, or needs retrieval.</li>
         <li>Pick which kinds of material to search, and run vector and keyword search side by side.</li>
-        <li>Rewrite the query and search again if the question or the first results look weak.</li>
+        <li>Score the question and the first results, and often add rewritten queries and search again.</li>
         <li>Generate the answer from the selected passages and stream it with its sources.</li>
       </ol>
 
@@ -41,8 +41,8 @@ const description = 'A dashboard for reading a GitHub repository by its history,
       <p>A handful of retrieved passages cannot say how many pull requests were merged in a month. A rule-based classifier picks out counting and ranking questions and answers them from the GitHub API. If the question also asks for an explanation, those figures are passed to the model along with the retrieved text.</p>
       <h3>Two searches, merged by rank</h3>
       <p>Vector search matches meaning, while keyword search is better at exact names. Their results are combined with reciprocal rank fusion, which uses each result’s position so the two scoring scales never need to be compared. A small reranker then favours recent items, longer passages and matching titles.</p>
-      <h3>Rewriting only when it looks needed</h3>
-      <p>Each query gets a score from its wording (vague, compound, comparative and so on) and from the confidence of the first results. A low score uses the first results as they are. Higher scores add rewritten queries built from fixed rules, and a language model writes the rewrite only for the weakest cases: no file path or symbol to hold on to, and poor first results.</p>
+      <h3>Rewriting in steps</h3>
+      <p>Each query gets a score from its wording (vague, compound, comparative and so on) and from the confidence of the first results. The score decides how much rewriting to do. The threshold for a cheap, rule-based rewrite is easy to cross, so many questions get one. A language model writes the rewrite only for the weakest cases: no file path or symbol to hold on to, and poor first results.</p>
       <h3>Summaries in the index, code fetched when asked</h3>
       <p>Source files are stored as short summaries of their exports, signatures and imports. TypeScript and JavaScript are parsed with the TypeScript compiler API; other supported languages use pattern matching. For a code question, up to three matching files are fetched from GitHub at that moment and excerpts are added to the model’s context.</p>
       <h3>Interrupted streams can continue</h3>
@@ -55,7 +55,7 @@ const description = 'A dashboard for reading a GitHub repository by its history,
         <li>Source indexing covers only files under <code>src/</code>, <code>lib/</code> and <code>api/</code>, so projects laid out differently get little code context.</li>
         <li>Question routing relies on keyword rules, so unusual phrasing can send a question to the wrong kind of material.</li>
         <li>The keyword index is rebuilt in memory for every search, a cost that grows with the size of the indexed repository.</li>
-        <li>Answers are generated text. The citations are there so they can be checked against GitHub.</li>
+        <li>Answers are generated text. Where there are citations, they can be checked against GitHub.</li>
       </ul>
     </div>
   </div>
