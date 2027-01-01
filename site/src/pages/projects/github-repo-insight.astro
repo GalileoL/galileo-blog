@@ -1,0 +1,62 @@
+---
+import { sitePath } from '../../lib/urls';
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import Arrow from '../../components/Arrow.astro';
+const description = 'A dashboard for reading a GitHub repository by its history, with a question box that answers from the repository’s own material.';
+---
+<Site title="GitHub Repo Insight" description={description} image="/media/repo-insight.png">
+  <PageIntro section="Project case study" title="GitHub Repo Insight" description={description} back={{ href: '/projects/', text: 'Projects' }} />
+  <div class="shell page-content">
+    <div class="lab-links">
+      <a class="button button-dark" href="https://githubrepoinsight.xyz">Open the site <Arrow diagonal /></a>
+      <a class="text-link" href="https://github.com/GalileoL/GitHub-Repo-Insight">Read the source <Arrow diagonal /></a>
+    </div>
+    <div class="prose">
+      <figure>
+        <img src={sitePath('/media/repo-insight.png')} width="1500" height="872" alt="The Repo Insight home page: a repository search field above a calendar of commits to facebook/react during 2026, followed by a list of popular repositories." decoding="async" />
+        <figcaption>The home page, signed out.</figcaption>
+      </figure>
+
+      <h2 id="problem">The problem</h2>
+      <p>A repository’s history is spread over commit lists, issues, pull requests and release notes. Getting a sense of how a project is moving, or finding where something is handled, means opening many pages and joining them up yourself.</p>
+
+      <h2 id="features">What it does</h2>
+      <p>Enter <code>owner/repo</code> or paste a GitHub URL to get a dashboard: repository facts, language share, top contributors, weekly and daily commit activity, issues and pull requests opened per month, and releases. Cards can be dragged into a different order, which is remembered in the browser.</p>
+      <p>After signing in with GitHub, you can index a repository and ask it questions. Answers stream in as they are written and cite their sources with links back to GitHub. The index draws on the README, issues, pull requests, releases, commits and selected source files. A finished answer can be shared as a link that expires after seven days.</p>
+
+      <h2 id="architecture">Architecture</h2>
+      <p>The client is a React and TypeScript single-page app built with Vite, using TanStack Query for server data and ECharts for the charts. Serverless functions on Vercel handle GitHub sign-in, proxy dashboard requests to the GitHub API and run the question pipeline. Upstash Vector holds the embeddings. Upstash Redis holds rate limits, stream checkpoints and shared answers. Embeddings come from OpenAI, and the model that writes answers is chosen by configuration.</p>
+      <p>A question takes this path:</p>
+      <ol>
+        <li>Check that the signed-in user can read the repository, then apply the daily limit.</li>
+        <li>Decide whether it asks for a count or ranking, which is computed from the GitHub API, or needs retrieval.</li>
+        <li>Pick which kinds of material to search, and run vector and keyword search side by side.</li>
+        <li>Rewrite the query and search again if the question or the first results look weak.</li>
+        <li>Generate the answer from the selected passages and stream it with its sources.</li>
+      </ol>
+
+      <h2 id="decisions">Engineering decisions</h2>
+      <h3>Counts do not come from retrieval</h3>
+      <p>A handful of retrieved passages cannot say how many pull requests were merged in a month. A rule-based classifier picks out counting and ranking questions and answers them from the GitHub API. If the question also asks for an explanation, those figures are passed to the model along with the retrieved text.</p>
+      <h3>Two searches, merged by rank</h3>
+      <p>Vector search matches meaning, while keyword search is better at exact names. Their results are combined with reciprocal rank fusion, which uses each result’s position so the two scoring scales never need to be compared. A small reranker then favours recent items, longer passages and matching titles.</p>
+      <h3>Rewriting only when it looks needed</h3>
+      <p>Each query gets a score from its wording (vague, compound, comparative and so on) and from the confidence of the first results. A low score uses the first results as they are. Higher scores add rewritten queries built from fixed rules, and a language model writes the rewrite only for the weakest cases: no file path or symbol to hold on to, and poor first results.</p>
+      <h3>Summaries in the index, code fetched when asked</h3>
+      <p>Source files are stored as short summaries of their exports, signatures and imports. TypeScript and JavaScript are parsed with the TypeScript compiler API; other supported languages use pattern matching. For a code question, up to three matching files are fetched from GitHub at that moment and excerpts are added to the model’s context.</p>
+      <h3>Interrupted streams can continue</h3>
+      <p>While an answer streams, Redis keeps a checkpoint of the text and the context it was built from. If the connection drops, the client can ask the server to continue from a saved checkpoint without running retrieval again.</p>
+
+      <h2 id="limitations">Limitations</h2>
+      <ul>
+        <li>Asking questions requires a GitHub sign-in and an indexing step, both daily questions and indexing runs are limited by default, and some dashboard data is unavailable or rate-limited when signed out.</li>
+        <li>The index is a snapshot, not the whole history. Indexing reads a recent window of issues, pull requests, releases and commits, and at most 200 source files. It does not refresh until the repository is indexed again.</li>
+        <li>Source indexing covers only files under <code>src/</code>, <code>lib/</code> and <code>api/</code>, so projects laid out differently get little code context.</li>
+        <li>Question routing relies on keyword rules, so unusual phrasing can send a question to the wrong kind of material.</li>
+        <li>The keyword index is rebuilt in memory for every search, a cost that grows with the size of the indexed repository.</li>
+        <li>Answers are generated text. The citations are there so they can be checked against GitHub.</li>
+      </ul>
+    </div>
+  </div>
+</Site>
