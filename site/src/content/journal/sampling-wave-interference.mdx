@@ -1,0 +1,48 @@
+---
+title: "Sampling wave interference in 3D"
+description: "Build a two-source interference field and keep it interactive with an indexed grid, cached phase offsets, and on-demand frames."
+author: "Galileo"
+date: 2027-01-01
+tags: [webgl, simulation, three-js]
+draft: false
+---
+
+import { sitePath } from '../../lib/urls';
+
+Start with the <a href={sitePath('/lab/interference/')}>Wave Interference Lab</a>. Pause the animation, turn source spacing down to zero, then move it out again. The rings give way to a pattern of bright ridges and quieter strips. A single time slice is enough to see the distance between the sources affect the shape of the field.
+
+## Model the phase at each point
+
+Put two coherent sources along the X axis, at coordinates `(-d/2, 0)` and `(d/2, 0)` in the XZ plane. For a point on the grid, use its distances from both sources to calculate the two wave phases. They share the same time phase. The resulting vertical displacement is half the sum of the two sines, scaled by the amplitude.
+
+```ts
+const left = Math.hypot(x + spacing / 2, z);
+const right = Math.hypot(x - spacing / 2, z);
+
+const y = amplitude * 0.5 * (
+  Math.sin(frequency * left - phase) +
+  Math.sin(frequency * right - phase)
+);
+```
+
+Here, frequency means radians per world unit. The spatial period is `2π / frequency`, so increasing it brings the crests closer together. Equal phase produces reinforcement. With phases separated by π, one displacement cancels the other for every time phase. The perpendicular bisector of the sources has equal distance to both, which gives a line of reinforcement even as crests and troughs move across it.
+
+This model keeps the amplitude constant with distance and samples a finite patch out of a larger mathematical field. That isolates the interference pattern and gives the controls a direct effect on the equation.
+
+## Make the grid explicit
+
+The mesh samples 57 × 57 points across a square 10.4 world units on a side. Each point has a mutable Y coordinate. An index buffer connects each point to its adjacent rows and columns, giving 6,384 line segments and one shared position per sample.
+
+The step between neighbors is about 0.186 world units. At the maximum spatial frequency of four radians per unit, the spatial period is about 1.57 units, or roughly eight samples per cycle along a source radius. That density still shows the cells when you zoom in. Finer sampling would make the crests look smoother while increasing both the work per frame and the data transferred to the GPU.
+
+## Keep the hot loop small
+
+The X and Z coordinates stay fixed. Spatial frequency and source spacing only change when the user adjusts the sliders. The renderer caches `frequency × distance` for both sources and refreshes the cache whenever either of those controls changes. A frame computes two sines per point, updates height and color in place, and marks the two GPU attributes for upload. React handles the controls and viewport state. The animation phase stays in a mutable ref inside the scene.
+
+The renderer uses a bounded device pixel ratio. On a screen that reports a pixel ratio of three, the cap of 1.5 allows roughly a quarter as many pixels per frame at the same CSS size.
+
+## Schedule frames around interaction
+
+The homepage initially shows a plot rendered from the default parameters. Starting the model loads the 3D bundle, and the Lab loads it when its viewport comes into view. Inside the canvas, a running model requests continuous frames only while it is visible. A paused model requests frames on demand for parameter and camera changes. The model clamps frame deltas so a hidden tab or a slow frame cannot advance the wave by a large amount when rendering resumes.
+
+Try turning amplitude down to zero with the field paused. The colored bands stay in the plane because color encodes the normalized wave, and amplitude only scales vertical displacement. Then increase amplitude to see the same bands acquire height. The <a href={sitePath('/lab/interference/model.ts.txt')}>model</a> and <a href={sitePath('/lab/interference/scene.tsx.txt')}>renderer</a> show where those two choices are made.

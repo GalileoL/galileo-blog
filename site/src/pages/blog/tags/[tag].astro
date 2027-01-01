@@ -1,0 +1,29 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import Site from '../../../layouts/Site.astro';
+import PageIntro from '../../../components/PageIntro.astro';
+import PostRow from '../../../components/PostRow.astro';
+import { publishedPosts } from '../../../lib/journal';
+export async function getStaticPaths() {
+  const posts = await publishedPosts();
+  const byTag = new Map<string, CollectionEntry<'journal'>[]>();
+  for (const post of posts) {
+    for (const tag of new Set(post.data.tags)) {
+      const entries = byTag.get(tag) ?? [];
+      entries.push(post);
+      byTag.set(tag, entries);
+    }
+  }
+  return [...byTag].map(([tag, entries]) => ({ params: { tag }, props: { tag, entries } }));
+}
+interface Props { tag: string; entries: CollectionEntry<'journal'>[]; }
+const { tag, entries } = Astro.props;
+const description = `Journal entries tagged ${tag}.`;
+---
+<Site title={tag} description={description}>
+  <PageIntro section="Journal tag" title={tag} description={description} back={{ href: '/blog/tags/', text: 'All tags' }} />
+  <section class="shell page-content" aria-labelledby="tag-entries">
+    <h2 id="tag-entries" class="sr-only">Tagged entries</h2>
+    {entries.map((post) => <PostRow post={post} />)}
+  </section>
+</Site>

@@ -1,0 +1,13 @@
+---
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import ProjectCard from '../../components/ProjectCard.astro';
+const description = 'A closer look at the design and engineering behind the work in this portfolio.';
+---
+<Site title="Projects" description={description}>
+  <PageIntro section="Portfolio" title="Projects" description={description} />
+  <section class="shell page-content" aria-labelledby="selected-work">
+    <h2 class="sr-only" id="selected-work">Selected work</h2>
+    <ProjectCard />
+  </section>
+</Site>

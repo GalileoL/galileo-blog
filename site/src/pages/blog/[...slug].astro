@@ -1,0 +1,28 @@
+---
+import { render } from 'astro:content';
+import type { CollectionEntry } from 'astro:content';
+import Site from '../../layouts/Site.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import { formatDate, publishedPosts, tagUrl } from '../../lib/journal';
+
+export async function getStaticPaths() {
+  return (await publishedPosts()).map((post) => ({ params: { slug: post.id }, props: { post } }));
+}
+interface Props { post: CollectionEntry<'journal'>; }
+const { post } = Astro.props;
+const { Content } = await render(post);
+const { author, date, title, description, tags } = post.data;
+---
+<Site title={title} description={description} article={{ author, date, tags }}>
+  <article>
+    <PageIntro section="Engineering journal" title={title} description={description} back={{ href: '/blog/', text: 'Journal' }}>
+      <div class="article-meta">
+        <p>{author} <span aria-hidden="true">·</span> <time datetime={date.toISOString()}>{formatDate(date)}</time></p>
+        <ul class="tags" aria-label="Tags">
+          {tags.map((tag) => <li><a href={tagUrl(tag)}>{tag}</a></li>)}
+        </ul>
+      </div>
+    </PageIntro>
+    <div class="shell page-content"><div class="prose"><Content /></div></div>
+  </article>
+</Site>

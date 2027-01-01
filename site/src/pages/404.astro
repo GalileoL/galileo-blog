@@ -1,0 +1,10 @@
+---
+import { sitePath } from '../lib/urls';
+import Site from '../layouts/Site.astro';
+import PageIntro from '../components/PageIntro.astro';
+---
+<Site title="Page missing" description="This page could not be found." noindex>
+  <PageIntro section="404" title="Page missing" description="This page could not be found.">
+    <a class="text-link mt-4" href={sitePath('/')}>← Back to Galileo</a>
+  </PageIntro>
+</Site>

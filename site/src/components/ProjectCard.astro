@@ -1,0 +1,17 @@
+---
+import { sitePath } from '../lib/urls';
+import Arrow from './Arrow.astro';
+interface Props { lab?: boolean; }
+const { lab = false } = Astro.props;
+const href = sitePath(lab ? '/lab/interference/' : '/projects/interference-atlas/');
+---
+<article class="feature-card">
+  <a class="feature-visual" href={href} tabindex="-1" aria-hidden="true">
+    <img src={sitePath('/media/interference.svg')} alt="" width="900" height="650" loading="lazy" decoding="async" />
+  </a>
+  <div class="feature-copy">
+    <p class="eyebrow">{lab ? 'Interactive experiment' : 'Web graphics · Creative coding'}</p>
+    <h3><a href={href}>{lab ? 'Wave Interference' : 'Interference Atlas'} <Arrow diagonal /></a></h3>
+    <p>{lab ? 'Adjust two wave sources and orbit the interference pattern in a live 3D viewport.' : 'An interactive field atlas that turns two equations into a surface you can explore.'}</p>
+  </div>
+</article>
