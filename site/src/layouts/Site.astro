@@ -1,11 +1,12 @@
 ---
+import { sitePath } from '../lib/urls';
 import '../styles/global.css';
 import Arrow from '../components/Arrow.astro';
 
 interface Props {
   title?: string;
   description: string;
-  image?: string;
+  image?: `/${string}`;
   article?: { date: Date; author: string; tags: string[] };
   noindex?: boolean;
 }
@@ -15,12 +16,12 @@ const siteName = 'Galileo';
 const fullTitle = title ? `${title} · ${siteName}` : 'Galileo · Engineering Portfolio';
 const path = Astro.url.pathname;
 const canonical = new URL(path, Astro.site);
-const feed = new URL('/rss.xml', Astro.site);
+const feed = new URL(sitePath('/rss.xml'), Astro.site);
 const nav = [
-  { href: '/projects/', name: 'Projects' },
-  { href: '/blog/', name: 'Journal' },
-  { href: '/lab/', name: 'Lab' },
-  { href: '/about/', name: 'About' },
+  { href: sitePath('/projects/'), name: 'Projects' },
+  { href: sitePath('/blog/'), name: 'Journal' },
+  { href: sitePath('/lab/'), name: 'Lab' },
+  { href: sitePath('/about/'), name: 'About' },
 ];
 ---
 <!doctype html>
@@ -33,7 +34,7 @@ const nav = [
     {noindex && <meta name="robots" content="noindex" />}
     <meta name="theme-color" content="#f5f5ec" />
     <title>{fullTitle}</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href={sitePath('/favicon.svg')} />
     {!noindex && <link rel="canonical" href={canonical} />}
     <link rel="alternate" type="application/rss+xml" title="Galileo Journal" href={feed} />
     <meta property="og:site_name" content={siteName} />
@@ -41,7 +42,7 @@ const nav = [
     <meta property="og:description" content={description} />
     {!noindex && <meta property="og:url" content={canonical} />}
     <meta property="og:type" content={article ? 'article' : 'website'} />
-    {image && <meta property="og:image" content={new URL(image, Astro.site)} />}
+    {image && <meta property="og:image" content={new URL(sitePath(image), Astro.site)} />}
     {article && <>
       <meta property="article:published_time" content={article.date.toISOString()} />
       <meta name="author" content={article.author} />
@@ -53,8 +54,8 @@ const nav = [
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="masthead">
       <div class="shell masthead-inner">
-        <a class="brand" href="/" aria-label="Galileo home">
-          <img src="/favicon.svg" alt="" width="31" height="31" />
+        <a class="brand" href={sitePath('/')} aria-label="Galileo home">
+          <img src={sitePath('/favicon.svg')} alt="" width="31" height="31" />
           Galileo<span>.</span>
         </a>
         <nav aria-label="Main navigation">
@@ -65,10 +66,10 @@ const nav = [
     <main id="main" tabindex="-1"><slot /></main>
     <footer class="footer">
       <div class="shell footer-inner">
-        <a class="brand" href="/" aria-label="Galileo home"><img src="/favicon.svg" alt="" width="27" height="27" /> Galileo<span>.</span></a>
+        <a class="brand" href={sitePath('/')} aria-label="Galileo home"><img src={sitePath('/favicon.svg')} alt="" width="27" height="27" /> Galileo<span>.</span></a>
         <p>Experiments and engineering notes.</p>
         <div class="footer-links">
-          <a href="/rss.xml">RSS <Arrow diagonal /></a>
+          <a href={sitePath('/rss.xml')}>RSS <Arrow diagonal /></a>
           <a href="#main">Back to top ↑</a>
         </div>
       </div>

@@ -1,4 +1,5 @@
 ---
+import { sitePath } from '../../../lib/urls';
 import Site from '../../../layouts/Site.astro';
 import PageIntro from '../../../components/PageIntro.astro';
 import FieldIsland from '../../../components/FieldIsland';
@@ -11,9 +12,9 @@ const description = 'Orbit a live 3D surface and see what happens when two radia
     <FieldIsland mode="lab" client:visible />
     <noscript><p class="mb-4">The interactive viewport requires JavaScript. The still above shows the default field.</p></noscript>
     <div class="lab-links">
-      <a class="text-link" href="/blog/sampling-wave-interference/">Read the technical note <Arrow diagonal /></a>
-      <a class="text-link" href="/lab/interference/model.ts.txt">Model source <Arrow diagonal /></a>
-      <a class="text-link" href="/lab/interference/scene.tsx.txt">Scene source <Arrow diagonal /></a>
+      <a class="text-link" href={sitePath('/blog/sampling-wave-interference/')}>Read the technical note <Arrow diagonal /></a>
+      <a class="text-link" href={sitePath('/lab/interference/model.ts.txt')}>Model source <Arrow diagonal /></a>
+      <a class="text-link" href={sitePath('/lab/interference/scene.tsx.txt')}>Scene source <Arrow diagonal /></a>
     </div>
     <section class="prose" aria-labelledby="what-to-try">
       <h2 id="what-to-try">What to try</h2>

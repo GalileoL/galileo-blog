@@ -1,3 +1,4 @@
+import { sitePath } from './urls';
 import { getCollection } from 'astro:content';
 
 export async function publishedPosts() {
@@ -9,5 +10,5 @@ export function formatDate(date: Date) {
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-export const postUrl = (id: string) => `/blog/${id}/`;
-export const tagUrl = (tag: string) => `/blog/tags/${tag}/`;
+export const postUrl = (id: string) => sitePath(`/blog/${id}/`);
+export const tagUrl = (tag: string) => sitePath(`/blog/tags/${tag}/`);

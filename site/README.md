@@ -35,3 +35,30 @@ pnpm preview
 - **ImageKit**. Inventory cover images and inline image and video references. Keep approved public URLs temporarily where suitable, and confirm the right to retain each asset before replacing a URL with a locally managed copy. Review captions, alt text, posters, aspect ratios, and external transforms. Record each old-to-new media mapping before changing references.
 - **Local media**. Validate file types, dimensions and sizes. Put optimized, reviewed media in `public/media/` for stable URLs or use Astro imports for build-time processing. Leave large videos in authorized media storage unless there is an agreed static hosting budget.
 - **Legacy interactions**. Authentication, comments, saved posts, visit counts, and uploads belong to the legacy application. Review retention and user-data requirements before making any separate decision about their migration.
+
+## GitHub Pages
+
+The GitHub workflow builds for `https://galileol.github.io/galileo-blog/`. It verifies the configured subpath before uploading the same output for preview or release. Local links and asset paths in Astro, React, and MDX should pass through the `sitePath()` helper in `src/lib/urls.ts`.
+
+For a local Pages build and preview, start in `site/`:
+
+```sh
+export SITE_URL=https://galileol.github.io
+export SITE_BASE=/galileo-blog
+pnpm verify
+pnpm preview
+```
+
+Open [http://localhost:4321/galileo-blog/](http://localhost:4321/galileo-blog/). Local preview serves routes under the project prefix. The generated feed, sitemap, and social metadata use the public URL.
+
+To preview a PR's exact build, download the **galileo-blog-preview** artifact from that PR's **Verify site** workflow run. Extract the archive into a directory named `galileo-blog` inside a temporary folder, then serve the parent directory:
+
+```sh
+mkdir -p preview/galileo-blog
+unzip /path/to/galileo-blog-preview.zip -d preview/galileo-blog
+python3 -m http.server 4321 --bind 127.0.0.1 --directory preview
+```
+
+Open the same local `/galileo-blog/` URL. The workflow retains preview artifacts for seven days.
+
+A repository owner enables GitHub Actions under **Settings → Pages → Build and deployment → Source**. Once enabled, a push to `main` touching this app or its workflow can deploy after verification succeeds. If the first main run started before Pages was enabled, re-run that main workflow after activation. PR builds only produce the downloadable preview. For a subsequent release rollback, revert the faulty site changes through a new merge to `main` and verify the resulting deployment URL. Before the first release, there is no previous Pages build to restore.

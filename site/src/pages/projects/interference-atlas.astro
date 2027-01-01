@@ -1,4 +1,5 @@
 ---
+import { sitePath } from '../../lib/urls';
 import Site from '../../layouts/Site.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import Arrow from '../../components/Arrow.astro';
@@ -8,8 +9,8 @@ const description = 'How a small browser instrument makes the geometry of two wa
   <PageIntro section="Project case study" title="Interference Atlas" description={description} back={{ href: '/projects/', text: 'Projects' }} />
   <div class="shell page-content">
     <div class="lab-links">
-      <a class="button button-dark" href="/lab/interference/">Open experiment <Arrow /></a>
-      <a class="text-link" href="/blog/sampling-wave-interference/">Read the implementation notes <Arrow diagonal /></a>
+      <a class="button button-dark" href={sitePath('/lab/interference/')}>Open experiment <Arrow /></a>
+      <a class="text-link" href={sitePath('/blog/sampling-wave-interference/')}>Read the implementation notes <Arrow diagonal /></a>
     </div>
     <div class="prose">
       <h2 id="problem">The design problem</h2>

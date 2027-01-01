@@ -7,7 +7,9 @@ tags: [webgl, simulation, three-js]
 draft: false
 ---
 
-Start with the [Wave Interference Lab](/lab/interference/). Pause the animation, turn source spacing down to zero, then move it out again. The rings give way to a pattern of bright ridges and quieter strips. A single time slice is enough to see the distance between the sources affect the shape of the field.
+import { sitePath } from '../../lib/urls';
+
+Start with the <a href={sitePath('/lab/interference/')}>Wave Interference Lab</a>. Pause the animation, turn source spacing down to zero, then move it out again. The rings give way to a pattern of bright ridges and quieter strips. A single time slice is enough to see the distance between the sources affect the shape of the field.
 
 ## Model the phase at each point
 
@@ -43,4 +45,4 @@ The renderer uses a bounded device pixel ratio. On a screen that reports a pixel
 
 The homepage initially shows a plot rendered from the default parameters. Starting the model loads the 3D bundle, and the Lab loads it when its viewport comes into view. Inside the canvas, a running model requests continuous frames only while it is visible. A paused model requests frames on demand for parameter and camera changes. The model clamps frame deltas so a hidden tab or a slow frame cannot advance the wave by a large amount when rendering resumes.
 
-Try turning amplitude down to zero with the field paused. The colored bands stay in the plane because color encodes the normalized wave, and amplitude only scales vertical displacement. Then increase amplitude to see the same bands acquire height. The [model](/lab/interference/model.ts.txt) and [renderer](/lab/interference/scene.tsx.txt) show where those two choices are made.
+Try turning amplitude down to zero with the field paused. The colored bands stay in the plane because color encodes the normalized wave, and amplitude only scales vertical displacement. Then increase amplitude to see the same bands acquire height. The <a href={sitePath('/lab/interference/model.ts.txt')}>model</a> and <a href={sitePath('/lab/interference/scene.tsx.txt')}>renderer</a> show where those two choices are made.

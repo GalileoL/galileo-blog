@@ -8,6 +8,7 @@ const site = process.env.SITE_URL || 'http://localhost:4321';
 
 export default defineConfig({
   site,
+  base: process.env.SITE_BASE || '/',
   output: 'static',
   trailingSlash: 'always',
   integrations: [mdx(), react(), sitemap({ filter: (url) => new URL(url).pathname !== '/404.html' })],

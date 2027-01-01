@@ -17,7 +17,12 @@ for (const file of files.filter((name) => name.endsWith('.html'))) {
 const home = pages.get('index.html');
 const canonical = home?.('link[rel=canonical]').attr('href');
 if (!canonical) throw new Error('The home page needs a canonical URL.');
-const origin = new URL(canonical).origin;
+const configuredBase = (process.env.SITE_BASE || '/').replace(/\/?$/, '/');
+const expectedHome = new URL(configuredBase, process.env.SITE_URL || 'http://localhost:4321');
+if (canonical !== expectedHome.href) {
+  throw new Error(`The home canonical is ${canonical}; expected ${expectedHome.href}.`);
+}
+const { origin, pathname: mount } = expectedHome;
 const errors = [];
 let checked = 0;
 
@@ -28,7 +33,11 @@ function check(link, base, source) {
   try {
     url = new URL(link, base);
     if (url.origin !== origin || !['https:', 'http:'].includes(url.protocol)) return;
-    path = decodeURIComponent(url.pathname.replace(/^\//, ''));
+    if (!url.pathname.startsWith(mount)) {
+      errors.push(`${source}: URL escapes the site mount "${link}"`);
+      return;
+    }
+    path = decodeURIComponent(url.pathname.slice(mount.length));
   } catch {
     errors.push(`${source}: malformed URL "${link}"`);
     return;
@@ -56,11 +65,18 @@ function check(link, base, source) {
 }
 
 for (const [file, $] of pages) {
-  const pagePath = `/${file.replace(/(^|\/)index\.html$/, '$1')}`;
-  const base = new URL(pagePath, origin);
-  $('a[href], link[href], img[src], script[src], meta[property="og:image"]').each((_, element) => {
+  const pagePath = file.replace(/(^|\/)index\.html$/, '$1');
+  const base = new URL(pagePath, expectedHome);
+  if (file !== '404.html' && $('link[rel=canonical]').attr('href') !== base.href) {
+    errors.push(`${file}: expected canonical URL "${base.href}"`);
+  }
+  $('a[href], link[href], img[src], script[src], meta[property="og:image"], meta[property="og:url"]').each((_, element) => {
     const node = $(element);
     check(node.attr('href') ?? node.attr('src') ?? node.attr('content'), base, file);
+  });
+  $('astro-island').each((_, element) => {
+    check($(element).attr('component-url'), base, file);
+    check($(element).attr('renderer-url'), base, file);
   });
 }
 
@@ -70,9 +86,17 @@ for (const expected of ['rss.xml', 'sitemap-index.xml']) {
 }
 for (const file of xmlFiles) {
   const $ = load(await readFile(join(root, file), 'utf8'), { xml: true });
-  const targets = $('loc, item > link');
+  const targets = $('loc, channel > link, item > link');
   if (targets.length === 0) errors.push(`${file}: no published URLs`);
-  targets.each((_, element) => check($(element).text(), origin, file));
+  targets.each((_, element) => check($(element).text(), expectedHome, file));
+}
+
+const robots = await readFile(join(root, 'robots.txt'), 'utf8');
+const sitemap = robots.match(/^Sitemap:\s*(.+)$/m)?.[1];
+if (sitemap !== new URL('sitemap-index.xml', expectedHome).href) {
+  errors.push('robots.txt: expected the sitemap URL under the site mount');
+} else {
+  check(sitemap, expectedHome, 'robots.txt');
 }
 
 if (errors.length) {

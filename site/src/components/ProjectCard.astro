@@ -1,12 +1,13 @@
 ---
+import { sitePath } from '../lib/urls';
 import Arrow from './Arrow.astro';
 interface Props { lab?: boolean; }
 const { lab = false } = Astro.props;
-const href = lab ? '/lab/interference/' : '/projects/interference-atlas/';
+const href = sitePath(lab ? '/lab/interference/' : '/projects/interference-atlas/');
 ---
 <article class="feature-card">
   <a class="feature-visual" href={href} tabindex="-1" aria-hidden="true">
-    <img src="/media/interference.svg" alt="" width="900" height="650" loading="lazy" decoding="async" />
+    <img src={sitePath('/media/interference.svg')} alt="" width="900" height="650" loading="lazy" decoding="async" />
   </a>
   <div class="feature-copy">
     <p class="eyebrow">{lab ? 'Interactive experiment' : 'Web graphics · Creative coding'}</p>

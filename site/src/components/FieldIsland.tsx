@@ -1,3 +1,4 @@
+import { sitePath } from '../lib/urls';
 import { Component, Suspense, lazy, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { ViewAction, ViewCommand } from './FieldScene';
@@ -156,7 +157,7 @@ export default function FieldIsland({ mode }: { mode: 'hero' | 'lab' }) {
         <div ref={viewport} className="field-viewport" tabIndex={ready ? 0 : undefined}
           role="group" aria-label="Wave interference viewport" aria-describedby={`${id}-hint`}
           onKeyDown={handleViewKeys}>
-          <img className={`field-poster${ready ? ' is-covered' : ''}`} src="/media/interference.svg"
+          <img className={`field-poster${ready ? ' is-covered' : ''}`} src={sitePath('/media/interference.svg')}
             width={900} height={650} alt="Two wave sources ripple across a green wireframe surface." />
           {loaded && !failed && (
             <div className="field-canvas" aria-hidden="true">
