@@ -76,6 +76,8 @@ for (const [file, $] of pages) {
   if (file !== '404.html' && $('meta[property="og:url"]').attr('content') !== base.href) {
     errors.push(`${file}: expected Open Graph URL "${base.href}"`);
   }
+  // Pages cached before a deploy would request a stylesheet that no longer exists.
+  if ($('link[rel=stylesheet]').length) errors.push(`${file}: stylesheets must be inlined`);
   $('a[href], link[href], img[src], script[src], meta[property="og:image"]').each((_, element) => {
     const node = $(element);
     const absolute = node.is('link[rel=canonical], link[type="application/rss+xml"], meta[property="og:image"]');
